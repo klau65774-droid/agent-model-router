@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { decide, modelsFor } from '../router.mjs'
-import { readFeedbackLog, recordFeedback, recordRoute } from '../lib/feedback.mjs'
+import { readFeedbackLog, recordFeedback, recordRoute, rotateFeedbackLog } from '../lib/feedback.mjs'
 import { executionSummary } from '../eval/evaluate.mjs'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
@@ -51,16 +51,26 @@ function toolResult(response) {
   return JSON.parse(response.result.content[0].text)
 }
 
-test('CLI supports prompt arguments, UTF-8 stdin, models and policy without writing by default', () => tempFiles(({ log }) => {
+test('CLI supports prompt arguments, UTF-8 stdin, models, explain, stats and policy without writing by default', () => tempFiles(({ log }) => {
   const report = jsonOutput(runNode(['router.mjs', 'decide', '翻译此文本成英语', '--json'], log))
   assert.equal(report.profile.taskType.value, 'translate')
   assert.equal(report.routeId, null)
   const piped = jsonOutput(runNode(['router.mjs', 'decide', '--json'], log, '\ufeffExtract the ticket IDs.'))
   assert.equal(piped.profile.taskType.value, 'extract')
-  assert.equal(jsonOutput(runNode(['router.mjs', 'models', '--profile', 'claude'], log)).length, 3)
+  assert.equal(jsonOutput(runNode(['router.mjs', 'models', '--profile', 'claude'], log)).length, 4)
+  assert.equal(jsonOutput(runNode(['router.mjs', 'models', '--profile', 'us'], log)).length, 14)
+  assert.equal(jsonOutput(runNode(['router.mjs', 'models', '--profile', 'cn'], log)).length, 18)
+  assert.equal(jsonOutput(runNode(['router.mjs', 'models', '--profile', 'openai'], log)).length, 4)
+  assert.equal(jsonOutput(runNode(['router.mjs', 'models', '--profile', 'gemini'], log)).length, 3)
+  const explained = jsonOutput(runNode(['router.mjs', 'explain', '重构这个 Python 爬虫', '--profile', 'openai'], log))
+  assert.equal(explained.taskSummary.primary, 'code')
+  assert.equal(explained.winner.provider, 'openai')
+  const stats = jsonOutput(runNode(['router.mjs', 'stats'], log))
+  assert.equal(stats.missing, true)
   const { status, stdout } = runNode(['router.mjs', 'policy'], log)
   assert.equal(status, 0)
   assert.match(stdout, /HOLD/)
+  assert.match(stdout, /rules-v3\.2\.0/)
   assert.equal(existsSync(log), false)
 }))
 
@@ -94,8 +104,8 @@ test('Hook preserves protocol and fail-open behavior, including log and option e
   assert.deepEqual(jsonOutput(runNode(['router.mjs', 'hook', '--config'], log, prompt)), {})
 }))
 
-test('MCP retains initialization, model listing and route_prompt; supports opt-in recording', () => tempFiles(({ log }) => {
-  const [init, tools, old, models, bad, optIn] = mcp([
+test('MCP retains initialization, model listing, route_prompt, get_routing_stats and explain_route', () => tempFiles(({ log }) => {
+  const [init, tools, old, models, bad, optIn, explained] = mcp([
     { id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
     { method: 'notifications/initialized' },
     { id: 2, method: 'tools/list' },
@@ -103,24 +113,39 @@ test('MCP retains initialization, model listing and route_prompt; supports opt-i
     call(4, 'list_models', { profile: 'claude' }),
     call(5, 'route_prompt', { prompt: 'Test', context: { inputTokens: -1 } }),
     call(6, 'route_prompt', { context: { goal: 'Extract IDs.' }, record: true }),
+    call(7, 'explain_route', { prompt: 'Watch the video and transcribe audio.', profile: 'gemini' }),
   ], log)
   assert.equal(init.result.protocolVersion, '2024-11-05')
-  assert.deepEqual(tools.result.tools.map(item => item.name), ['route_prompt', 'list_models', 'record_feedback'])
+  assert.deepEqual(
+    tools.result.tools.map(item => item.name),
+    ['route_prompt', 'list_models', 'record_feedback', 'get_routing_stats', 'explain_route'],
+  )
   assert.equal(toolResult(old).profile.taskType.value, 'code')
   assert.equal(toolResult(old).routeId, null)
-  assert.equal(toolResult(models).length, 3)
+  assert.equal(toolResult(models).length, 4)
   assert.equal(bad.error.code, -32602)
   const report = toolResult(optIn)
   assert.equal(report.profile.taskType.value, 'extract')
   assert.match(report.routeId, /^[a-f0-9-]{36}$/)
-  const [saved] = mcp([call(7, 'record_feedback', { routeId: report.routeId, adopted: true })], log)
+
+  const explainRes = toolResult(explained)
+  assert.equal(explainRes.winner.provider, 'gemini')
+  assert.ok(explainRes.candidates.length >= 2)
+
+  const [saved, statsRes] = mcp([
+    call(8, 'record_feedback', { routeId: report.routeId, adopted: true }),
+    call(9, 'get_routing_stats', { days: 7 }),
+  ], log)
   assert.equal(toolResult(saved).recorded, true)
   assert.equal(readFeedbackLog(log).feedback.get(report.routeId).execution, null)
+  const stats = toolResult(statsRes)
+  assert.equal(stats.totalRoutes, 1)
+  assert.equal(stats.adoptionOnly, 1)
 }))
 
 test('MCP applies host model configuration to enforce required tools', () => tempFiles(({ dir, log }) => {
   const configPath = join(dir, 'router.json')
-  writeFileSync(configPath, JSON.stringify({ models: [{ ...modelsFor()[1], tools: ['web'] }] }))
+  writeFileSync(configPath, JSON.stringify({ models: [{ ...modelsFor().find(m => m.id === 'kimi-k2.8-preview'), tools: ['web'] }] }))
   const [res] = mcp([call(1, 'route_prompt', {
     prompt: 'Fetch today’s exchange rate.', context: { requiredTools: ['web'] },
   })], log, ['--config', configPath])
@@ -150,6 +175,30 @@ test('local feedback links routes, preserves metric provenance and drops private
   assert.deepEqual(feedback.execution.metrics.costUsd, { value: null, kind: 'missing' })
   assert.equal(feedback.execution.outcome.criterion.source, 'validator')
   assert.equal(readFileSync(log, 'utf8').includes(marker), false)
+}))
+
+test('feedback monthly rotation and time-window reading aggregate shards cleanly', () => tempFiles(({ log }) => {
+  const r1 = recordRoute(decide('Translate this heading.'), { logPath: log, entrypoint: 'cli' })
+  recordFeedback({
+    routeId: r1.routeId,
+    actualModel: r1.recommendation.model,
+    outcome: { status: 'success', criterion: { description: 'ok', source: 'test' } },
+  }, log)
+  const rotated = rotateFeedbackLog(log)
+  assert.equal(rotated.rotated, 2)
+  assert.equal(rotated.shards.length, 1)
+  assert.equal(readFileSync(log, 'utf8'), '')
+
+  // Subsequent monthly write goes into shard and readFeedbackLog aggregates all shards
+  const r2 = recordRoute(decide('Extract IDs.'), { logPath: log, entrypoint: 'cli', rotate: 'monthly' })
+  assert.ok(r2.routeId)
+  const loaded = readFeedbackLog(log)
+  assert.equal(loaded.routes.size, 2)
+  assert.equal(loaded.feedback.size, 1)
+
+  // Future 'since' filters out past routes
+  const future = readFeedbackLog(log, { since: '2099-01-01T00:00:00Z' })
+  assert.equal(future.routes.size, 0)
 }))
 
 test('feedback rejects unknown routes, missing success criteria and malformed metrics', () => tempFiles(({ log }) => {
@@ -239,4 +288,38 @@ test('replay reports malformed or orphaned events and rejects a missing explicit
   const report = runNode(args, log)
   assert.equal(report.status, 0, report.stderr)
   assert.match(report.stdout, /1 条无效记录、1 条未关联反馈/)
+}))
+
+test('feedback redacts free-text criterion description, enforces POSIX 0600, and associates mixed base+shard logs', () => tempFiles(({ log }) => {
+  const secretPhrase = 'sensitive_criterion_text_98765'
+  const r1 = recordRoute(decide('Translate this line.'), { logPath: log, entrypoint: 'cli' })
+  // Write feedback into monthly shard while route lives in base file (mixed rotation)
+  const ack = recordFeedback({
+    routeId: r1.routeId,
+    actualModel: r1.recommendation.model,
+    outcome: { status: 'success', criterion: { description: secretPhrase, source: 'validator' } },
+  }, log, { rotate: 'monthly' })
+  assert.equal(ack.recorded, true)
+
+  const loaded = readFeedbackLog(log)
+  assert.equal(loaded.routes.size, 1)
+  assert.equal(loaded.feedback.size, 1)
+  assert.equal(loaded.orphaned, 0)
+  assert.equal(loaded.feedback.get(r1.routeId).execution.outcome.criterion.description, '[redacted]')
+  assert.equal(readFileSync(log, 'utf8').includes(secretPhrase), false)
+}))
+
+test('MCP rejects invalid profile/preset/cursor with -32602 and fails open when calibration log is unreadable', () => tempFiles(({ dir, log }) => {
+  const [badProf, badPreset, badCursor, calFailOpen, ping] = mcp([
+    call(1, 'route_prompt', { prompt: 'Translate this.', profile: 'invalid-prof' }),
+    call(2, 'route_prompt', { prompt: 'Translate this.', preset: 'invalid-preset' }),
+    { id: 3, method: 'tools/list', params: { cursor: 'abc' } },
+    call(4, 'route_prompt', { prompt: 'Translate this.', calibrate: true }),
+    { id: 5, method: 'ping' },
+  ], dir) // pass directory path as unreadable AMR_FEEDBACK_LOG
+  assert.equal(badProf.error.code, -32602)
+  assert.equal(badPreset.error.code, -32602)
+  assert.equal(badCursor.error.code, -32602)
+  assert.equal(toolResult(calFailOpen).recommendation.scoreKind, 'heuristic')
+  assert.deepEqual(ping.result, {})
 }))

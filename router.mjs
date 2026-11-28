@@ -3,81 +3,35 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { isObject } from './lib/context.mjs'
 import { analyze } from './lib/task-profile.mjs'
-import { recordFeedback, recordRoute } from './lib/feedback.mjs'
+import { feedbackLogPath, readFeedbackLog, recordFeedback, recordRoute, rotateFeedbackLog } from './lib/feedback.mjs'
+import { buildCalibration, DEFAULT_MIN_SAMPLES, evaluateCalibration } from './lib/calibration.mjs'
+import { executionSummary } from './eval/evaluate.mjs'
 
 export { analyze }
-export const POLICY_VERSION = 'rules-v2.0.0'
+export const POLICY_VERSION = 'rules-v3.2.0'
 
-// ─── 模型库（快照 2026-10，可用 --config 覆盖/扩展） ──────────────
-const MODEL_PROFILES = {
-  kimi: [
-    {
-      id: 'kimi-k3', name: 'Kimi K3', tier: 'flagship',
-      caps: { reasoning: 9.7, coding: 9.6, chinese: 9.6, writing: 9.5, agentic: 9.5 },
-      modalities: { image: true, video: true }, contextK: 1024,
-      priceIn: 3.0, priceOut: 15.0, speedTps: 38, openWeights: true,
-      thinking: 'effort', effortDefault: 'max',
-      note: '2.8T 旗舰，始终推理，AA 指数 43.6 全球第 3；缓存命中输入 $0.30',
-    },
-    {
-      id: 'kimi-k2.8-preview', name: 'Kimi K2.8 Preview', tier: 'pro',
-      caps: { reasoning: 9.3, coding: 9.3, chinese: 9.5, writing: 9.3, agentic: 9.2 },
-      modalities: { image: true, video: true }, contextK: 1024,
-      priceIn: 1.0, priceOut: 4.0, speedTps: 70, openWeights: false,
-      thinking: 'effort', effortDefault: 'max',
-      note: '低成本主力，官方称接近 K3；1M 上下文日常首选',
-    },
-    {
-      id: 'kimi-k2.7-code', name: 'Kimi K2.7 Code', tier: 'pro',
-      caps: { reasoning: 9.1, coding: 9.4, chinese: 9.5, writing: 8.8, agentic: 9.2 },
-      modalities: { image: true, video: true }, contextK: 256,
-      priceIn: 0.95, priceOut: 4.0, speedTps: 60, openWeights: true,
-      thinking: 'always',
-      note: '编码专用，Code Bench v2 +21.8%（官方）；始终思考不可调',
-    },
-    {
-      id: 'kimi-k2.7-code-highspeed', name: 'Kimi K2.7 Code Highspeed', tier: 'pro',
-      caps: { reasoning: 9.1, coding: 9.4, chinese: 9.5, writing: 8.8, agentic: 9.2 },
-      modalities: { image: true, video: true }, contextK: 256,
-      priceIn: 1.9, priceOut: 8.0, speedTps: 110, openWeights: false,
-      thinking: 'always',
-      note: 'K2.7 Code 高速版，同模型更快，价格 ×2',
-    },
-    {
-      id: 'kimi-k2.6', name: 'Kimi K2.6', tier: 'pro',
-      caps: { reasoning: 8.9, coding: 9.0, chinese: 9.5, writing: 9.2, agentic: 9.0 },
-      modalities: { image: true, video: false }, contextK: 256,
-      priceIn: 0.95, priceOut: 4.0, speedTps: 80, openWeights: true,
-      thinking: 'binary',
-      note: '思考可开关（disabled 省钱）；SWE-bench 60.4%；开源',
-    },
-  ],
-  claude: [
-    {
-      id: 'claude-opus-4.6', name: 'Claude Opus 4.6', tier: 'flagship',
-      caps: { reasoning: 9.8, coding: 9.8, chinese: 9.4, writing: 9.6, agentic: 9.7 },
-      modalities: { image: true, video: false }, contextK: 1000,
-      priceIn: 5.0, priceOut: 25.0, speedTps: 67, openWeights: false,
-      thinking: 'binary',
-      note: 'SWE-bench 80.9%，复杂重构 / Agent 标杆',
-    },
-    {
-      id: 'claude-sonnet-4.6', name: 'Claude Sonnet 4.6', tier: 'pro',
-      caps: { reasoning: 9.3, coding: 9.6, chinese: 9.2, writing: 9.4, agentic: 9.5 },
-      modalities: { image: true, video: false }, contextK: 1000,
-      priceIn: 3.0, priceOut: 15.0, speedTps: 78, openWeights: false,
-      thinking: 'binary',
-      note: '性价比旗舰，质量接近 Opus、速度快一倍',
-    },
-    {
-      id: 'claude-haiku-4.5', name: 'Claude Haiku 4.5', tier: 'lite',
-      caps: { reasoning: 8.2, coding: 8.6, chinese: 8.8, writing: 8.7, agentic: 8.6 },
-      modalities: { image: true, video: false }, contextK: 200,
-      priceIn: 1.0, priceOut: 5.0, speedTps: 120, openWeights: false,
-      thinking: 'binary',
-      note: '轻量 Agent 链路，指令遵循稳定',
-    },
-  ],
+// ─── 外置多 Provider 模型库（models/catalog.json，可用 --config 覆盖/扩展） ───
+const CATALOG = JSON.parse(readFileSync(new URL('./models/catalog.json', import.meta.url), 'utf8'))
+const MODEL_PROFILES = CATALOG.profiles
+const CATALOG_REGIONS = CATALOG.regions ?? {}
+
+export const CATALOG_META = {
+  schemaVersion: CATALOG.schemaVersion,
+  updatedAt: CATALOG.updatedAt,
+  stalenessWarningDays: CATALOG.stalenessWarningDays ?? 180,
+  profiles: Object.keys(MODEL_PROFILES),
+  regions: Object.keys(CATALOG_REGIONS),
+}
+
+export function availableProfiles() {
+  return [...Object.keys(MODEL_PROFILES), ...Object.keys(CATALOG_REGIONS), 'all']
+}
+
+export function isCatalogStale(now = new Date()) {
+  const updatedMs = Date.parse(CATALOG_META.updatedAt)
+  if (!Number.isFinite(updatedMs)) return false
+  const ageDays = (now.getTime() - updatedMs) / 86_400_000
+  return ageDays > CATALOG_META.stalenessWarningDays
 }
 
 const TASK_NEED_WEIGHTS = {
@@ -93,15 +47,70 @@ const TASK_NEED_WEIGHTS = {
   knowledge: { reasoning: 0.35, coding: 0.05, chinese: 0.25, writing: 0.25, agentic: 0.1 },
 }
 
+// Default input/output token shares by task type when expectedOutputTokens is omitted
+const TASK_IO_RATIO = {
+  extract: [0.88, 0.12],
+  analysis: [0.82, 0.18],
+  translate: [0.55, 0.45],
+  writing: [0.55, 0.45],
+  code: [0.65, 0.35],
+  agentic: [0.75, 0.25],
+  reasoning: [0.5, 0.5],
+  multimodal: [0.8, 0.2],
+  chat: [0.65, 0.35],
+  knowledge: [0.75, 0.25],
+}
+
+// Multiplier on output tokens for thinking models to reflect hidden reasoning token overhead
+const EFFORT_OUTPUT_MULTIPLIER = { low: 1.0, medium: 1.25, high: 1.55, max: 2.0 }
+
 const PRESET_WEIGHTS = {
-  quality: { q: 0.7, c: 0.2, s: 0.1 },
-  balanced: { q: 0.5, c: 0.3, s: 0.2 },
-  budget: { q: 0.3, c: 0.55, s: 0.15 },
-  speed: { q: 0.35, c: 0.15, s: 0.5 },
+  quality: { q: 0.88, c: 0.08, s: 0.04 },
+  balanced: { q: 0.52, c: 0.33, s: 0.15 },
+  budget: { q: 0.25, c: 0.60, s: 0.15 },
+  speed: { q: 0.30, c: 0.15, s: 0.55 },
 }
 const TIER_LEVEL = new Map([['lite', 0], ['pro', 1], ['flagship', 2]])
 
 export function apiParamsFor(model, effort) {
+  if (model.thinking === 'always') return {}
+  const protocol = model.apiProtocol ?? null
+  const provider = model.provider ?? null
+
+  if (protocol === 'default') return {}
+  if (protocol === 'anthropic-messages-adaptive' || provider === 'anthropic') {
+    return { thinking: { type: 'adaptive' }, output_config: { effort } }
+  }
+  if (protocol === 'openai-responses' || provider === 'openai') {
+    return { reasoning: { effort } }
+  }
+  if (protocol === 'gemini-interactions' || provider === 'gemini') {
+    const level = effort === 'max' ? 'high' : effort
+    return { generation_config: { thinking_level: level } }
+  }
+  if (protocol === 'xai-responses-xhigh') {
+    return { reasoning: { effort: effort === 'max' ? 'xhigh' : effort } }
+  }
+  if (protocol === 'xai-responses-capped-medium') {
+    return { reasoning: { effort: effort === 'low' ? 'low' : 'medium' } }
+  }
+  if (protocol === 'deepseek-chat' || protocol === 'zai-glm-binary') {
+    return { thinking: { type: effort === 'low' ? 'disabled' : 'enabled' } }
+  }
+  if (protocol === 'zai-glm-effort') {
+    return { thinking: { type: effort === 'low' ? 'disabled' : 'enabled' }, reasoning_effort: effort }
+  }
+  if (protocol === 'kimi-chat') {
+    const mapped = effort === 'medium' ? 'high' : effort
+    return { reasoning_effort: mapped }
+  }
+  if (protocol === 'kimi-legacy-binary') {
+    return effort === 'low' ? { thinking: { type: 'disabled' } } : { thinking: { type: 'enabled', keep: 'all' } }
+  }
+  if (protocol === 'qwen-dashscope-effort' || protocol === 'ark-chat-effort' || protocol === 'openai-chat-effort') {
+    return { reasoning_effort: effort }
+  }
+  // Generic fallback for custom / fixture models without apiProtocol
   if (model.thinking === 'effort') return { reasoning_effort: effort }
   if (model.thinking === 'binary') {
     return effort === 'low' ? { thinking: { type: 'disabled' } } : { thinking: { type: 'enabled', keep: 'all' } }
@@ -109,15 +118,71 @@ export function apiParamsFor(model, effort) {
   return {}
 }
 
-function estimatedCost(model, { inputTokens, expectedOutputTokens }) {
-  if (expectedOutputTokens == null || !Number.isFinite(model.priceIn) || model.priceIn < 0 ||
+function effectiveInputPrice(model, cacheHitRate = 0, { strict = false } = {}) {
+  if (!Number.isFinite(model.priceIn) || model.priceIn < 0) return null
+  if (!cacheHitRate) return model.priceIn
+  if (Number.isFinite(model.priceInCached) && model.priceInCached >= 0) {
+    return model.priceIn * (1 - cacheHitRate) + model.priceInCached * cacheHitRate
+  }
+  // Never fabricate a cache discount during hard budget validation
+  return strict ? model.priceIn : model.priceIn
+}
+
+function estimatedCost(model, { inputTokens, expectedOutputTokens, cacheHitRate = 0 }) {
+  const priceIn = effectiveInputPrice(model, cacheHitRate, { strict: true })
+  if (expectedOutputTokens == null || priceIn === null ||
       !Number.isFinite(model.priceOut) || model.priceOut < 0) return null
-  const cost = (inputTokens * model.priceIn + expectedOutputTokens * model.priceOut) / 1_000_000
+  const cost = (inputTokens * priceIn + expectedOutputTokens * model.priceOut) / 1_000_000
   return Number.isFinite(cost) ? cost : null
+}
+
+function effectiveBlendedPrice(model, profile) {
+  const req = profile.requirements ?? {}
+  const priceIn = effectiveInputPrice(model, req.cacheHitRate ?? 0, { strict: true })
+  if (priceIn === null || !Number.isFinite(model.priceOut) || model.priceOut < 0) return null
+  const effort = profile.effort?.value ?? 'high'
+  const thinkingMult = model.thinking === 'always' || (model.thinking && effort !== 'low')
+    ? (EFFORT_OUTPUT_MULTIPLIER[effort] ?? 1.0)
+    : 1.0
+  let inWeight, outWeight
+  if (typeof req.expectedOutputTokens === 'number' && typeof req.inputTokens === 'number' && (req.inputTokens + req.expectedOutputTokens) > 0) {
+    // Explicit expectedOutputTokens already includes billable reasoning tokens (avoid double-counting)
+    const total = req.inputTokens + req.expectedOutputTokens
+    inWeight = req.inputTokens / total
+    outWeight = req.expectedOutputTokens / total
+  } else {
+    const [baseIn, baseOut] = TASK_IO_RATIO[profile.taskType?.value] ?? [0.75, 0.25]
+    const effOut = baseOut * thinkingMult
+    const total = baseIn + effOut
+    inWeight = baseIn / total
+    outWeight = effOut / total
+  }
+  return priceIn * inWeight + model.priceOut * outWeight
+}
+
+function blendedTaskWeights(profile) {
+  const primary = Object.hasOwn(TASK_NEED_WEIGHTS, profile.taskType.value)
+    ? TASK_NEED_WEIGHTS[profile.taskType.value] : TASK_NEED_WEIGHTS.knowledge
+  const validSecondaries = (profile.secondaryTaskTypes ?? []).filter(item => Object.hasOwn(TASK_NEED_WEIGHTS, item.value))
+  if (!validSecondaries.length) return primary
+  const weightSum = validSecondaries.reduce((acc, item) => acc + (item.weight > 0 ? item.weight : 1), 0)
+  const alpha = 0.75
+  const beta = 0.25
+  const merged = {}
+  for (const dim of Object.keys(primary)) {
+    let secVal = 0
+    for (const item of validSecondaries) {
+      const share = (item.weight > 0 ? item.weight : 1) / weightSum
+      secVal += (TASK_NEED_WEIGHTS[item.value][dim] ?? 0) * share
+    }
+    merged[dim] = primary[dim] * alpha + secVal * beta
+  }
+  return merged
 }
 
 function checkModel(model, requirements, cost) {
   const reasons = []
+  if (model.deprecated === true) reasons.push('模型已退役，不参与路由')
   for (const modality of requirements.modalities) {
     if (model.modalities?.[modality] !== true) reasons.push(`不支持 ${modality} 输入`)
   }
@@ -136,9 +201,8 @@ function checkModel(model, requirements, cost) {
   return reasons
 }
 
-export function rank(profile, models, preset = 'balanced') {
-  const need = Object.hasOwn(TASK_NEED_WEIGHTS, profile.taskType.value)
-    ? TASK_NEED_WEIGHTS[profile.taskType.value] : TASK_NEED_WEIGHTS.knowledge
+export function rank(profile, models, preset = 'balanced', { calibration = null } = {}) {
+  const need = blendedTaskWeights(profile)
   const weights = Object.hasOwn(PRESET_WEIGHTS, preset) ? PRESET_WEIGHTS[preset] : PRESET_WEIGHTS.balanced
   const w = profile.effort.value === 'max' ? PRESET_WEIGHTS.quality : weights
   const complexityBoost = profile.complexity.value / 100
@@ -146,7 +210,7 @@ export function rank(profile, models, preset = 'balanced') {
     modalities: profile.modality && profile.modality !== 'none' ? [profile.modality] : [],
     tools: [], inputTokens: profile.estTokensIn,
     contextTokens: profile.needsLongContext ? Math.ceil(profile.estTokensIn * 1.6) : 0,
-    expectedOutputTokens: null, maxEstimatedUsd: null,
+    expectedOutputTokens: null, cacheHitRate: 0, maxEstimatedUsd: null,
   }
   const filteredOut = []
   const candidates = []
@@ -171,30 +235,59 @@ export function rank(profile, models, preset = 'balanced') {
     if (m.tier === 'flagship') q += complexityBoost * 0.4
     if (m.tier === 'lite') q -= complexityBoost * 0.5
     if (profile.chineseRatio > 0.5) q += ((m.caps?.chinese ?? 0) - 8.5) * 0.06
-    const quality = Math.max(0, Math.min(10, q)) * 10
-    const blended = m.priceIn * 0.75 + m.priceOut * 0.25
-    const costScore = Number.isFinite(blended) && blended >= 0
+    const qClamped = Math.max(0, Math.min(10, q))
+    const quality = Math.pow(qClamped / 10, 3) * 100
+
+    const blended = effectiveBlendedPrice(m, profile)
+    const costScore = blended !== null && Number.isFinite(blended) && blended >= 0
       ? Math.max(2, 100 - (Math.log10(blended + 0.05) + 1.3) / (Math.log10(maxPrice + 0.05) + 1.3) * 100) : 2
     const speedScore = ((m.speedTps ?? 0) / maxTps) * 100
     let total = w.q * quality + w.c * costScore + w.s * speedScore
-    if (m.thinking === 'always' && profile.effort.value === 'low') total -= 4
+
+    const penalties = []
+    if (m.thinking === 'always' && profile.effort.value === 'low') {
+      total -= 4
+      penalties.push({ reason: 'always_thinking_on_low_effort', delta: -4 })
+    }
     const highspeedPenalty = /highspeed/i.test(m.id) && preset !== 'speed'
-    if (highspeedPenalty) total -= 5
+    if (highspeedPenalty) {
+      total -= 8
+      penalties.push({ reason: 'highspeed_non_speed_preset', delta: -8 })
+    }
+    if (m.tier === 'flagship' && profile.effort.value === 'low' && preset !== 'quality') {
+      total -= 8
+      penalties.push({ reason: 'flagship_on_low_effort', delta: -8 })
+    }
+    if (m.tier === 'flagship' && preset === 'balanced' && profile.effort.value === 'medium' &&
+        profile.stakes === 'low' && !profile.hold && profile.complexity.value < 40) {
+      total -= 4
+      penalties.push({ reason: 'flagship_on_medium_low_complexity', delta: -4 })
+    }
+
+    const cal = evaluateCalibration(calibration, profile.taskType.value, m.id, quality)
+    if (cal.calibrated) total += cal.scoreDelta
 
     contributions.sort((a, b) => b.v - a.v)
     const reasons = contributions.slice(0, 2).filter(c => c.v > 0.5).map(c => `${c.dim} ${c.cap.toFixed(1)}`)
-    if (m.thinking === 'effort') reasons.push(`可按推荐档 reasoning_effort=${profile.effort.value}`)
-    if (m.thinking === 'binary' && profile.effort.value === 'low') reasons.push('简单任务可关闭思考')
+    if (m.thinking === 'effort' || m.thinking === 'budget') reasons.push(`支持按推荐档 ${profile.effort.value} 调节思考`)
+    if ((m.thinking === 'binary' || m.thinking === 'budget') && profile.effort.value === 'low') reasons.push('简单任务可降低或关闭思考')
+    if (cal.calibrated) reasons.push(`经验贝叶斯校准：历史成功率 ${(cal.successProbability.value * 100).toFixed(1)}%（n=${cal.successProbability.samples}）`)
     const risks = []
     if (m.thinking === 'always' && profile.effort.value === 'low') risks.push('始终思考，简单任务也可能产生推理 token')
     if (highspeedPenalty) risks.push('速度溢价：适合速度优先或长输出')
     if (m.speedTps < 45) risks.push('输出偏慢')
     if (profile.stakes === 'high' && m.tier !== 'flagship') risks.push('高失败影响，建议人工复核')
+    if (cal.calibrated && cal.avgRetries >= 1) risks.push(`历史平均重试 ${cal.avgRetries} 次`)
 
     return {
-      id: m.id, name: m.name, tier: m.tier,
-      total: Math.round(total * 10) / 10, scoreKind: 'heuristic', calibration: 'uncalibrated',
+      id: m.id, apiModel: m.apiModel ?? m.id, apiProtocol: m.apiProtocol ?? null, name: m.name, provider: m.provider ?? null, tier: m.tier,
+      total: Math.round(total * 10) / 10,
+      scoreKind: cal.calibrated ? 'calibrated' : 'heuristic',
+      calibration: cal.calibrated ? 'empirical_bayes' : 'uncalibrated',
+      calibrationDelta: cal.calibrated ? cal.scoreDelta : 0,
+      successProbability: cal.successProbability,
       quality: Math.round(quality), costScore: Math.round(costScore), speedScore: Math.round(speedScore),
+      penalties,
       estimatedCostUsd: { value: cost, kind: cost === null ? 'missing' : 'estimated' },
       thinking: m.thinking, apiParams: apiParamsFor(m, profile.effort.value),
       reasons, risks, note: m.note,
@@ -208,7 +301,8 @@ function selected(candidate, effort) {
 }
 
 function applyHold(p, candidates, before) {
-  const preferredTier = p.hold ? (p.stakes === 'high' ? 'flagship' : 'pro') : null
+  const action = p.hold ? (p.holdMode ?? 'raise_tier_and_effort') : 'none'
+  const preferredTier = action === 'raise_tier_and_effort' ? (p.stakes === 'high' ? 'flagship' : 'pro') : null
   const preferred = preferredTier === null ? [] : candidates.filter(m => TIER_LEVEL.get(m.tier) >= TIER_LEVEL.get(preferredTier))
   const ranking = preferred.length && preferred[0] !== candidates[0]
     ? [...preferred, ...candidates.filter(candidate => !preferred.includes(candidate))]
@@ -222,56 +316,135 @@ function applyHold(p, candidates, before) {
   if (tierRaised) changes.push(`模型档位 ${before.tier} → ${after.tier}`)
   if (effortRaised) changes.push(`思考建议 ${before.effort} → ${after.effort}`)
   if (compared && before.model !== after.model && !tierRaised) changes.push(`首选模型 ${before.model} → ${after.model}`)
-  if (p.hold && after && !preferred.length) changes.push(`没有满足硬约束的 ${preferredTier} 档候选`)
+  if (p.hold && action === 'raise_tier_and_effort' && after && !preferred.length) {
+    changes.push(`没有满足硬约束的 ${preferredTier} 档候选`)
+  }
   const explanation = !p.hold ? '' : !after ? '硬约束筛选后没有可推荐模型'
     : changes.length ? changes.join('；') : `门控前后的首选均为 ${after.model} / ${after.effort}`
   return {
     ranking,
-    gate: { triggered: p.hold, preferredTier, before, after, tierRaised, effortRaised, apiParamsChanged, explanation },
+    gate: { triggered: p.hold, action, preferredTier, before, after, tierRaised, effortRaised, apiParamsChanged, explanation },
   }
 }
 
 export function modelsFor(profile = 'kimi') {
+  if (profile === 'all') return Object.values(MODEL_PROFILES).flat()
+  if (Object.hasOwn(CATALOG_REGIONS, profile)) {
+    return CATALOG_REGIONS[profile].flatMap(name => MODEL_PROFILES[name] ?? [])
+  }
   return Object.hasOwn(MODEL_PROFILES, profile) ? MODEL_PROFILES[profile] : MODEL_PROFILES.kimi
 }
 
-export function decide(prompt, { profile = 'kimi', preset = 'balanced', models = null, context } = {}) {
+function resolveCalibration(calibration, calibrationLogPath, minCalibrationSamples) {
+  if (calibration) return calibration
+  if (!calibrationLogPath) return null
+  try {
+    const log = readFeedbackLog(feedbackLogPath(calibrationLogPath))
+    if (log.missing) return null
+    return buildCalibration(log, { minSamples: minCalibrationSamples ?? DEFAULT_MIN_SAMPLES })
+  } catch {
+    // Fail-open: unreadable calibration log falls back to heuristic ranking
+    return null
+  }
+}
+
+export function decide(prompt, {
+  profile = 'kimi',
+  preset = 'balanced',
+  models = null,
+  context,
+  calibration = null,
+  calibrationLogPath = null,
+  minCalibrationSamples,
+} = {}) {
   const p = analyze(prompt, context)
   const modelList = models ?? modelsFor(profile)
   if (!Array.isArray(modelList)) throw new TypeError('models must be an array')
-  const ranked = rank(p, modelList, preset)
+  const cal = resolveCalibration(calibration, calibrationLogPath, minCalibrationSamples)
+  const ranked = rank(p, modelList, preset, { calibration: cal })
   const before = p.effort.beforeHold === p.effort.value ? ranked.ranking[0] : rank({
     ...p, effort: { ...p.effort, value: p.effort.beforeHold },
-  }, modelList, preset).ranking[0]
+  }, modelList, preset, { calibration: cal }).ranking[0]
   const { ranking, gate } = applyHold(p, ranked.ranking, selected(before, p.effort.beforeHold))
   const top = ranking[0]
   const incomplete = p.requirements.maxEstimatedUsd !== null && p.requirements.expectedOutputTokens === null
   return {
     profile: p,
     preset,
+    effectivePreset: p.effort.value === 'max' ? 'quality' : preset,
     modelProfile: profile,
     policyVersion: POLICY_VERSION,
     routeId: null,
     recommendation: top ? {
       model: top.id,
+      apiModel: top.apiModel ?? top.id,
+      apiProtocol: top.apiProtocol ?? null,
       modelName: top.name,
+      provider: top.provider,
       score: top.total, scoreKind: top.scoreKind, calibration: top.calibration,
       effort: p.effort.value,
       apiParams: top.apiParams,
       thinkingNote: top.thinking === 'always' ? '该模型始终思考，档位不可调'
         : top.thinking === 'binary' ? '思考为开关式，按 apiParams 设置'
-          : '按 apiParams 设置思考档位',
-      successProbability: { value: null, status: 'uncalibrated', reason: '缺少与任务及模型匹配的标注执行结果' },
+          : top.thinking === 'budget' ? '思考按 token 预算分档，按 apiParams 设置'
+            : '按 apiParams 设置思考档位',
+      successProbability: top.successProbability,
     } : null,
     ranking,
     filteredOut: ranked.filteredOut,
     policy: {
       hold: p.hold,
+      holdMode: p.holdMode,
       holdReasons: p.holdReasons,
-      rule: '先检查硬约束，HOLD 按可用档位优先，记录首选与思考建议的实际变化。',
+      rule: '先检查硬约束，HOLD 按影响与清晰度区分“仅提思考档”或“提模型+思考档”，记录实际变化。',
       gate,
       constraints: { status: incomplete ? 'incomplete' : top ? 'satisfied' : 'no_eligible_models' },
     },
+  }
+}
+
+export function explainRoute(prompt, options = {}) {
+  const report = decide(prompt, options)
+  const p = report.profile
+  return {
+    policyVersion: report.policyVersion,
+    preset: report.preset,
+    modelProfile: report.modelProfile,
+    taskSummary: {
+      primary: p.taskType.value,
+      secondary: p.secondaryTaskTypes.map(item => item.value),
+      complexity: p.complexity.value,
+      effort: p.effort.value,
+      effortEvidence: p.effort.evidence,
+      ambiguity: p.ambiguity.value,
+      failureImpact: p.failureImpact.value,
+      evidence: [...p.taskType.evidence, ...p.complexity.evidence, ...p.failureImpact.evidence],
+    },
+    winner: report.recommendation ? {
+      model: report.recommendation.model,
+      provider: report.recommendation.provider,
+      effort: report.recommendation.effort,
+      score: report.recommendation.score,
+      scoreKind: report.recommendation.scoreKind,
+      apiParams: report.recommendation.apiParams,
+      successProbability: report.recommendation.successProbability,
+    } : null,
+    holdGate: report.policy.gate,
+    candidates: report.ranking.map((item, idx) => ({
+      rank: idx + 1,
+      id: item.id,
+      provider: item.provider,
+      tier: item.tier,
+      total: item.total,
+      quality: item.quality,
+      costScore: item.costScore,
+      speedScore: item.speedScore,
+      calibrationDelta: item.calibrationDelta,
+      penalties: item.penalties,
+      reasons: item.reasons,
+      risks: item.risks,
+    })),
+    filteredOut: report.filteredOut,
   }
 }
 
@@ -283,8 +456,11 @@ function holdText(report) {
 
 function formatReport(r) {
   const p = r.profile
+  const secondaryText = p.secondaryTaskTypes?.length
+    ? `，次要：${p.secondaryTaskTypes.map(s => s.value).join('、')}`
+    : ''
   const lines = [
-    `任务画像：${p.taskType.value}（分类依据 ${p.taskType.confidenceKind}，未校准分值 ${p.taskType.confidence}）`,
+    `任务画像：${p.taskType.value}${secondaryText}（分类依据 ${p.taskType.confidenceKind}，未校准分值 ${p.taskType.confidence}）`,
     `复杂度：${p.complexity.value}/100 ｜ 需求不明确程度：${p.ambiguity.value} ｜ 失败影响：${p.stakes} ｜ 输入 ${p.estTokensIn} tok（${p.requirements.inputTokensKind}）｜ 模态：${p.modalities.join('、') || 'none'}`,
     `推荐思考建议：${p.effort.value.toUpperCase()}（${p.effort.evidence.join('；')}）`,
   ]
@@ -292,10 +468,16 @@ function formatReport(r) {
   if (r.policy.hold) lines.push(holdText(r))
   if (r.recommendation) {
     const rec = r.recommendation
-    lines.push('', `★ 首选：${rec.modelName}（启发式综合分 ${rec.score}）`)
+    const scoreLabel = rec.scoreKind === 'calibrated' ? '经验贝叶斯校准分' : '启发式综合分'
+    lines.push('', `★ 首选：${rec.modelName}（${scoreLabel} ${rec.score}）`)
+    if (rec.successProbability?.status === 'calibrated') {
+      const sp = rec.successProbability
+      lines.push(`  预估成功率：${(sp.value * 100).toFixed(1)}%（95% 区间 ${(sp.lower95 * 100).toFixed(1)}%–${(sp.upper95 * 100).toFixed(1)}%，n=${sp.samples}）`)
+    }
     lines.push(`  调用参数：${JSON.stringify(rec.apiParams)}  ${rec.thinkingNote}`, '', '候选排行：')
     for (const [i, m] of r.ranking.entries()) {
-      lines.push(`  ${i + 1}. ${m.name}  总分 ${m.total}（契合 ${m.quality} / 省钱 ${m.costScore} / 速度 ${m.speedScore}）`)
+      const calNote = m.calibrationDelta ? ` / 校准 ${m.calibrationDelta > 0 ? '+' : ''}${m.calibrationDelta}` : ''
+      lines.push(`  ${i + 1}. ${m.name}  总分 ${m.total}（契合 ${m.quality} / 省钱 ${m.costScore} / 速度 ${m.speedScore}${calNote}）`)
       if (m.reasons.length) lines.push(`     ✓ ${m.reasons.join('；')}`)
       if (m.risks.length) lines.push(`     ! ${m.risks.join('；')}`)
     }
@@ -321,8 +503,8 @@ function parseArgs(argv) {
       continue
     }
     const key = arg.slice(2)
-    if (['json', 'shadow', 'record'].includes(key)) args[key] = true
-    else if (['profile', 'preset', 'config', 'context', 'log'].includes(key)) {
+    if (['json', 'shadow', 'record', 'calibrate'].includes(key)) args[key] = true
+    else if (['profile', 'preset', 'config', 'context', 'log', 'days', 'since', 'rotate'].includes(key)) {
       if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new TypeError(`Missing value for --${key}`)
       args[key] = argv[++i]
     } else throw new TypeError(`Unknown option --${key}`)
@@ -356,7 +538,7 @@ function writeExit(str, code = 0) {
 
 function maybeRecord(report, args, entrypoint) {
   if (!args.shadow && !args.record) return report
-  return recordRoute(report, { mode: args.shadow ? 'shadow' : 'recommendation', entrypoint, logPath: args.log })
+  return recordRoute(report, { mode: args.shadow ? 'shadow' : 'recommendation', entrypoint, logPath: args.log, rotate: args.rotate })
 }
 
 async function runHook(args, options) {
@@ -369,7 +551,8 @@ async function runHook(args, options) {
   const r = maybeRecord(decide(prompt, { ...options, context }), args, 'hook')
   if (args.shadow || !r.recommendation) return writeExit('{}')
   const rec = r.recommendation
-  const detail = `[model-router] 任务=${r.profile.taskType.value}（未校准） 复杂度=${r.profile.complexity.value}/100` +
+  const calTag = rec.scoreKind === 'calibrated' ? '已校准' : '未校准'
+  const detail = `[model-router] 任务=${r.profile.taskType.value}（${calTag}） 复杂度=${r.profile.complexity.value}/100` +
     ` → 推荐模型 ${rec.modelName}，思考建议 ${rec.effort.toUpperCase()}（调用参数 ${JSON.stringify(rec.apiParams)}）。` +
     (r.policy.hold ? holdText(r) + '。' : '') + (r.routeId ? `routeId=${r.routeId}。` : '')
   writeExit(JSON.stringify({
@@ -390,7 +573,23 @@ async function main() {
       } catch {
         throw new TypeError('Unable to read valid feedback JSON')
       }
-      return writeExit(JSON.stringify(recordFeedback(feedback, args.log), null, 2))
+      return writeExit(JSON.stringify(recordFeedback(feedback, args.log, { rotate: args.rotate }), null, 2))
+    }
+    if (cmd === 'rotate-log') {
+      return writeExit(JSON.stringify(rotateFeedbackLog(args.log), null, 2))
+    }
+    if (cmd === 'stats') {
+      const days = args.days !== undefined ? Number(args.days) : undefined
+      const log = readFeedbackLog(feedbackLogPath(args.log), { days, since: args.since })
+      const summary = executionSummary(log)
+      const out = {
+        missing: Boolean(log.missing),
+        totalRoutes: log.routes.size,
+        malformed: log.malformed,
+        orphaned: log.orphaned,
+        ...summary,
+      }
+      return writeExit(JSON.stringify(out, null, 2))
     }
 
     const config = readConfig(args.config)
@@ -398,23 +597,32 @@ async function main() {
     const preset = args.preset ?? config.preset ?? 'balanced'
     const models = config.models ?? null
     if (cmd === 'models') {
-      const list = models ?? (Object.hasOwn(MODEL_PROFILES, profile) ? modelsFor(profile) : [])
+      const list = models ?? (availableProfiles().includes(profile) ? modelsFor(profile) : [])
       return writeExit(JSON.stringify(list, null, 2))
     }
     if (cmd === 'policy') {
+      const staleNote = isCatalogStale() ? `（提示：模型目录快照 ${CATALOG_META.updatedAt} 已超过 ${CATALOG_META.stalenessWarningDays} 天，建议更新）` : ''
       return writeExit([
-        `路由策略 ${POLICY_VERSION}`,
-        '1. 分别识别任务类型、复杂度、需求不明确程度和失败影响。',
-        '2. 先检查模态、工具、上下文窗口与估算预算。',
-        '3. HOLD 优先可用的适当档位，输出实际改动与备选限制。',
-        '4. --shadow 记录影子建议；--record 生成可用于反馈的 routeId。',
+        `路由策略 ${POLICY_VERSION}（模型目录快照 ${CATALOG_META.updatedAt}${staleNote}）`,
+        '1. 分别识别主/次任务类型、复杂度、需求不明确程度和失败影响，支持 low/medium/high/max 四档思考建议。',
+        '2. 先检查模态、工具、上下文窗口与估算预算（支持 cacheHitRate 缓存命中折算）。',
+        '3. HOLD 按影响与清晰度区分“仅提思考档”或“提模型+思考档”，输出实际改动与备选限制。',
+        '4. --calibrate 启用本地反馈日志的经验贝叶斯校准；--shadow 记录影子建议；--record 生成可用于反馈的 routeId。',
+        `5. 内置模型库：${availableProfiles().join(' / ')}。`,
       ].join('\n'))
     }
 
     const context = args.context ? readJsonFile(args.context, '--context') : undefined
-    const options = { profile, preset, models, context }
+    const calibrationLogPath = args.calibrate ? (args.log ?? feedbackLogPath()) : null
+    const options = { profile, preset, models, context, calibrationLogPath }
     if (cmd === 'hook') return await runHook(args, options)
-    if (cmd !== 'decide') throw new TypeError('Use decide, models, policy, hook or feedback')
+    if (cmd === 'explain') {
+      let prompt = args._.join(' ')
+      if (!prompt && !process.stdin.isTTY) prompt = (await readStdin()).trim()
+      if (!prompt && !context?.goal && !context?.taskType) throw new TypeError('Provide a prompt or a structured goal')
+      return writeExit(JSON.stringify(explainRoute(prompt, options), null, 2))
+    }
+    if (cmd !== 'decide') throw new TypeError('Use decide, explain, models, policy, stats, rotate-log, hook or feedback')
     let prompt = args._.join(' ')
     if (!prompt && !process.stdin.isTTY) prompt = (await readStdin()).trim()
     if (!prompt && !context?.goal && !context?.taskType) throw new TypeError('Provide a prompt or a structured goal')

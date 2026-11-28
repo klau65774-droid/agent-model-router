@@ -21,7 +21,8 @@ const fixtureTools = [
 ]
 
 export const TIERS = ['lite', 'pro', 'flagship']
-export const EFFORTS = ['low', 'high', 'max']
+export const EFFORTS = ['low', 'medium', 'high', 'max']
+const CASE_EFFORTS = ['low', 'high', 'max']
 const types = ['code', 'agentic', 'reasoning', 'writing', 'translate', 'analysis', 'extract', 'multimodal', 'chat', 'knowledge']
 
 export function digest(text) {
@@ -39,7 +40,8 @@ export function loadCases() {
       throw new Error(`Invalid ID or split grouping: ${id}`)
     }
     if (!['synthetic', 'human'].includes(source) || typeof prompt !== 'string' || !label?.basis ||
-        !types.includes(label.type) || !validBand(label.acceptableTiers, TIERS) || !validBand(label.acceptableEfforts, EFFORTS)) {
+        !types.includes(label.type) || !validBand(label.acceptableTiers, TIERS) ||
+        !(validBand(label.acceptableEfforts, EFFORTS) || validBand(label.acceptableEfforts, CASE_EFFORTS))) {
       throw new Error(`Missing provenance or invalid label: ${id}`)
     }
     ids.add(id)

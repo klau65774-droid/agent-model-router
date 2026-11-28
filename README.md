@@ -11,13 +11,13 @@
 ---
 
 把「Kimi 决策台」的路由引擎做成可嵌入编码 Agent 的零依赖工具包。
-输入一条提示词 → 输出**任务画像 + 推荐模型 + 推荐思考强度 + 可直接用的 API 参数**。
+输入一条提示词 → 输出**主/次任务画像 + 推荐模型 + 四档思考强度（`low`/`medium`/`high`/`max`）+ 按 Provider 协议映射的 API 参数**。
 
 - 零依赖：Node ≥ 18 即可运行，无需 `npm install`、无需联网
 - 三种嵌入形态：**CLI** / **MCP server** / **Claude Code Hook**
-- 内置两套模型库：`kimi`（K3 / K2.8 Preview / K2.7 Code / K2.6）与 `claude`（Opus 4.6 / Sonnet 4.6 / Haiku 4.5）
-- 独立输出任务类型、复杂度、需求不明确程度与失败影响。按输入模态、上下文、工具和估算预算筛选候选
-- 支持本地反馈、固定基线和离线回放。[基线对比报告](docs/evaluation.md) · [集成验证](docs/integration-test.md)
+- 外置多 Provider 模型库（[`models/catalog.json`](models/catalog.json)）：内置中美 10 大 AI Agent 厂商共 32 个模型：中国（`kimi`、`deepseek`、`qwen`、`glm`、`minimax`、`doubao`，汇总 `cn`）与美国（`claude`、`openai`、`gemini`、`xai`，汇总 `us`），以及跨区汇总 `all`，按 Provider 协议自动映射 API 参数
+- 独立输出主/次任务类型、复杂度、需求不明确程度与失败影响；按输入模态、上下文、工具、缓存命中率（`cacheHitRate`）和估算预算筛选候选
+- 支持本地反馈按月轮转、零依赖经验贝叶斯（Beta-Binomial）离线校准、固定基线对比和离线回放。[基线对比报告](docs/evaluation.md) · [集成验证](docs/integration-test.md)
 
 ## 快速开始
 
@@ -45,14 +45,21 @@ node router.mjs decide "帮我重构这个 Python 爬虫，加断点续传"
 # JSON 输出（供程序消费）
 node router.mjs decide "把这个 JSON 解析成表格" --json
 
-# 指定模型库 / 决策偏好
-node router.mjs decide "review this PR" --profile claude --preset quality
+# 指定模型库 / 决策偏好（kimi / deepseek / qwen / glm / minimax / doubao / claude / openai / gemini / xai / cn / us / all）
+node router.mjs decide "review this PR" --profile openai --preset quality
 
-# 管道输入
-echo "证明根号 2 是无理数" | node router.mjs decide
+# 启用本地反馈日志的经验贝叶斯校准
+node router.mjs decide "修复并发竞态 bug" --profile claude --calibrate
+
+# 拆解路由评分、过滤原因与门控变化
+node router.mjs explain "分析慢查询日志并修复 SQL 索引" --profile all
+
+# 查看本地反馈统计 / 手动按月归档日志
+node router.mjs stats --days 30
+node router.mjs rotate-log
 
 # 查看模型库与路由策略
-node router.mjs models --profile kimi
+node router.mjs models --profile gemini
 node router.mjs policy
 
 # 影子模式：写入本地反馈日志，stdout 只显示记录编号
@@ -82,9 +89,9 @@ node router.mjs decide "提取记录编号" --shadow
 }
 ```
 
-Claude Code 会收到类似 `[model-router] 任务=code（未校准） 复杂度=42/100 → 推荐模型 …，思考建议 HIGH` 的上下文。无可用候选、无结构化上下文的短提示或异常输入返回 `{}`，对话可继续。默认关闭记录。给命令添加 `--record` 可取得 `routeId`。
+Claude Code 会收到类似 `[model-router] 任务=code（未校准） 复杂度=42/100 → 推荐模型 …，思考建议 HIGH` 的上下文。无可用候选、无结构化上下文的短提示或异常输入返回 `{}`，对话可继续。默认关闭记录。给命令添加 `--record` 可取得 `routeId`，添加 `--calibrate` 可启用本地历史校准。
 
-### ② MCP server（Agent 主动调用 `route_prompt` 工具）
+### ② MCP server（Agent 主动调用路由、解释与统计工具）
 
 在项目根目录 `.mcp.json`（或 `claude mcp add`）：
 
@@ -99,6 +106,8 @@ Claude Code 会收到类似 `[model-router] 任务=code（未校准） 复杂度
 }
 ```
 
+MCP Server 暴露 5 个工具：`route_prompt`、`list_models`、`record_feedback`、`get_routing_stats`、`explain_route`。
+
 ### ③ 技能（让 Claude 知道何时该路由）
 
 ```bash
@@ -108,42 +117,9 @@ xcopy /E /I "<path-to-repo>\agent-model-router\skills\model-router" "%USERPROFIL
 cp -r ./skills/model-router ~/.claude/skills/
 ```
 
-## 嵌入 Kimi Code
+## 嵌入 Kimi Code / Codex CLI / Cursor
 
-编辑用户级 MCP 配置 `~/.kimi-code/mcp.json`（Windows：`C:\Users\<你>\.kimi-code\mcp.json`；项目级用 `.kimi-code/mcp.json`，同名条目以项目级为准）：
-
-```json
-{
-  "mcpServers": {
-    "agent-model-router": {
-      "transport": "stdio",
-      "command": "node",
-      "args": ["<path-to-repo>/agent-model-router/mcp-server.mjs"]
-    }
-  }
-}
-```
-
-然后在 Kimi Code 里 `/reload` 重载、`/mcp` 查看连接状态（绿色即成功）。也可以在 TUI 里用 `/mcp-config` 交互式添加。
-
-同时在项目 `AGENTS.md` 中加入一行，引导 Agent 在非平凡任务前先路由：
-
-```markdown
-开始复杂任务（多文件改动 / 长文档 / 架构设计）前，先调用 agent-model-router 的
-route_prompt 工具获取推荐模型与思考强度；若工具不可用，忽略并继续（fail-open）。
-思考档位在同一会话中保持固定。
-```
-
-## 嵌入 Codex CLI / Cursor / 其他 MCP 客户端
-
-任何支持 MCP stdio 的客户端，注册：
-
-```
-command: node
-args: ["<绝对路径>/mcp-server.mjs"]
-```
-
-Codex 在 `~/.codex/config.toml`：
+Kimi Code 在 `~/.kimi-code/mcp.json`（或项目级 `.kimi-code/mcp.json`）注册 `mcp-server.mjs`；Codex CLI 在 `~/.codex/config.toml` 注册：
 
 ```toml
 [mcp_servers.agent-model-router]
@@ -151,11 +127,9 @@ command = "node"
 args = ["<path-to-repo>/agent-model-router/mcp-server.mjs"]
 ```
 
-不支持 MCP 的环境，直接用 CLI + `AGENTS.md` 引导即可（Agent 通过 Bash 调用）。
-
 ## 结构化上下文
 
-纯提示词调用仍可使用。宿主可通过 CLI 的 `--context task.json`、MCP 的 `context` 或 Hook stdin JSON 的 `context` 提供如下信息。CLI 的提示词参数或 stdin 可以携带原始材料。MCP 的 `prompt` 也支持这一用法。
+宿主可通过 CLI 的 `--context task.json`、MCP 的 `context` 或 Hook stdin JSON 的 `context` 提供如下信息：
 
 ```json
 {
@@ -165,84 +139,65 @@ args = ["<path-to-repo>/agent-model-router/mcp-server.mjs"]
   "requiredTools": [],
   "inputTokens": 45000,
   "expectedOutputTokens": 200,
+  "cacheHitRate": 0.8,
   "failureImpact": "low",
   "budget": { "maxEstimatedUsd": 0.1 }
 }
 ```
 
-```bash
-node router.mjs decide --context task.json --json
-```
-
 | 字段 | 作用 |
 | --- | --- |
-| `goal`、`taskType` | 所有字段均可选。`goal` 单独提供任务指令。`taskType` 可直接声明类别，有效值为 `code`、`agentic`、`reasoning`、`writing`、`translate`、`analysis`、`extract`、`multimodal`、`chat`、`knowledge`。 |
-| `inputTypes` | `text`、`code`、`document`、`table`、`json`、`image`、`audio`、`video`。显式列表覆盖模态推断。多种媒体输入时，候选需支持全部声明模态。 |
-| `requiredTools` | 要求模型目录中的 `tools` 列表声明全部工具。目录自带的模型未声明宿主工具，使用硬工具约束时可通过 `--config` 指定目录。 |
-| `inputTokens`、`expectedOutputTokens` | 窗口要求以两者之和计算。缺少输入时估算当前可见文本。缺少预计输出时用输入的 1.6 倍作为窗口预留。未附长文材料时可由宿主补报输入大小。 |
-| `failureImpact` | `low`、`medium` 或 `high`。与任务复杂度独立。 |
-| `budget.maxEstimatedUsd` | 对目录标价乘以预计输入和输出 token 得到的估算费用设上限。使用预算时须填写 `expectedOutputTokens`，包括需计费的预计推理 token。实付费用需以执行记录为准。 |
+| `goal`、`taskType` | 所有字段均可选。`goal` 单独提供任务指令。`taskType` 有效值为 `code`、`agentic`、`reasoning`、`writing`、`translate`、`analysis`、`extract`、`multimodal`、`chat`、`knowledge`。 |
+| `inputTypes` | `text`、`code`、`document`、`table`、`json`、`image`、`audio`、`video`。显式列表覆盖模态推断。 |
+| `requiredTools` | 要求模型目录中的 `tools` 列表声明全部工具。 |
+| `inputTokens`、`expectedOutputTokens`、`cacheHitRate` | 窗口要求以输入输出之和计算；`cacheHitRate`（`0–1`）用于折算提示词缓存命中后的输入成本。 |
+| `failureImpact` | `low`、`medium` 或 `high`，与任务复杂度独立。 |
+| `budget.maxEstimatedUsd` | 对估算费用设上限；使用预算时须填写 `expectedOutputTokens`。 |
 
-纯提示词下，规则识别否定、引文、Markdown 引用及围栏、材料标题和独立的 `---` 分隔线。将指令放在材料前，或直接传入独立的 `goal`。未知字段或无效参数会返回错误。预算缺少必要信息时，`policy.constraints.status` 为 `incomplete`，推荐为空。
-
-## 输出契约（route_prompt / decide --json）
+## 输出契约（`rules-v3.2.0`）
 
 ```jsonc
 {
-  "policyVersion": "rules-v2.0.0",
-  "routeId": null,       // 启用记录且写入成功后为 UUID
+  "policyVersion": "rules-v3.2.0",
+  "routeId": null,
   "profile": {
     "taskType": { "value": "code", "confidence": 0.88, "confidenceKind": "heuristic", "calibration": "uncalibrated" },
+    "secondaryTaskTypes": [],
     "complexity": { "value": 42, "kind": "heuristic", "calibration": "uncalibrated" },
     "ambiguity": { "value": "low", "reasons": [], "missingFields": [] },
     "failureImpact": { "value": "low" },
-    "stakes": "low",    // 兼容字段，镜像 failureImpact.value
+    "stakes": "low",
     "effort": { "value": "high" },
     "hold": false,
+    "holdMode": "none",
     "holdReasons": []
   },
   "recommendation": {
-    "model": "kimi-k2.6",
-    "score": 70,
-    "scoreKind": "heuristic",
-    "calibration": "uncalibrated",
+    "model": "kimi-k2.8-preview",
+    "provider": "kimi",
+    "score": 84.2,
+    "scoreKind": "heuristic", // 启用 --calibrate 且样本 >= 20 时为 "calibrated"
+    "calibration": "uncalibrated", // 校准后为 "empirical_bayes"
     "effort": "high",
-    "apiParams": { "thinking": { "type": "enabled", "keep": "all" } },
+    "apiParams": { "reasoning_effort": "high" },
     "successProbability": { "value": null, "status": "uncalibrated" }
   },
-  "ranking": [ /* 可行候选，首项为最终推荐 */ ],
-  "filteredOut": [ /* 排除的候选和原因 */ ],
-  "policy": { /* hold、holdReasons、gate、constraints */ }
+  "ranking": [],
+  "filteredOut": [],
+  "policy": {}
 }
 ```
 
-分类 `confidence` 是兼容保留的启发式分值。宿主直接声明类型时标记为 `host_provided`。候选综合分用于排序，任务成功概率在缺少匹配的执行标签时为 `null`。多个动作竞争或输入信息缺失时，`profile.ambiguity` 提供原因和需补齐的字段。
+## 本地反馈、日志轮转与离线回放
 
-HOLD 将明确高失败影响的请求优先匹配旗舰档，将中等失败影响或明显不明确的请求优先匹配至少专业档。所有硬约束仍然生效。查看 `policy.gate.before`、`after`、`tierRaised`、`effortRaised` 和 `apiParamsChanged` 可区分模型档位、思考建议和实际调用参数的变化。门控优先级可能使首选的原始分值低于其他候选。
-
-## 自定义模型库
-
-`router.config.json` 可切换默认模型库或整体替换模型。CLI、Hook 和 MCP server 均支持 `--config router.config.json`。
-
-```json
-{
-  "profile": "kimi",
-  "preset": "balanced",
-  "models": [ { "id": "my-model", "name": "...", "tier": "pro", "caps": { "reasoning": 9, "coding": 9, "chinese": 9, "writing": 9, "agentic": 9 }, "modalities": { "image": true, "video": false }, "tools": ["web"], "contextK": 256, "priceIn": 1, "priceOut": 4, "speedTps": 80, "openWeights": false, "thinking": "effort" } ]
-}
-```
-
-## 本地反馈和离线回放
-
-CLI 使用 `--record` 获取 `routeId`，或使用 `--shadow` 只记录影子建议。MCP 用 `route_prompt` 的 `record: true` 生成编号，再调用 `record_feedback`。反馈为本地 JSONL，默认路径是 `~/.agent-model-router/feedback.jsonl`，只记录选定元数据。反馈可记录采纳偏好或带判据的执行结果。文件字段、指标来源、路径和示例见 [反馈格式](docs/feedback.md)。
+CLI 使用 `--record` 获取 `routeId`，或使用 `--shadow` 只记录影子建议；设置环境变量 `AMR_LOG_ROTATION=monthly` 或传 `--rotate monthly` 可按月分片写入（`feedback-YYYY-MM.jsonl`，权限 `0o600`），`readFeedbackLog` 与 `stats` 会自动聚合历史分片。
 
 ```bash
 node router.mjs decide "提取订单号" --json --record
 node router.mjs feedback feedback-request.json
+node router.mjs stats --days 30
 npm test
-node eval/replay.mjs --split tuning
-node eval/replay.mjs --check --out replay-result.md
-node eval/replay.mjs --check --feedback ~/.agent-model-router/feedback.jsonl
+node eval/replay.mjs --check --out docs/evaluation.md
 ```
 
-[样例集](eval/cases.jsonl) 按语义组分配调参集和保留集。[冻结基线](eval/baseline.json) 可直接离线回放。完整 Git 历史可用 `npm run baseline -- --out rebuilt-baseline.json` 从固定提交复算。只有满足保留集验收的策略才应更新。合成标签用于回归，本地反馈供离线分析。实测结果另见 [评测报告](docs/evaluation.md)。
+[样例集](eval/cases.jsonl) 与 [冻结基线](eval/baseline.json) 保持与旧版本兼容，可直接对比 `rules-v3.2.0` 相对于初始基线的离线回归结果。

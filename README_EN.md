@@ -102,7 +102,7 @@ cp -r ./skills/model-router ~/.claude/skills/
 
 ## Embedding into Kimi Code
 
-Edit the user-level MCP config `~/.kimi-code/mcp.json` (Windows: `C:\Users\<you>\.kimi-code\mcp.json`; for project-level use `.kimi-code/mcp.json`, which takes precedence over same-named entries):
+Edit the user-level MCP config `~/.kimi-code/mcp.json` (Windows: `%USERPROFILE%\.kimi-code\mcp.json`; for project-level use `.kimi-code/mcp.json`, which takes precedence over same-named entries):
 
 ```json
 {

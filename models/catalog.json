@@ -1,0 +1,948 @@
+{
+  "schemaVersion": 3,
+  "updatedAt": "2026-11-28",
+  "stalenessWarningDays": 180,
+  "regions": {
+    "us": [
+      "claude",
+      "openai",
+      "gemini",
+      "xai"
+    ],
+    "cn": [
+      "kimi",
+      "deepseek",
+      "qwen",
+      "glm",
+      "minimax",
+      "doubao"
+    ]
+  },
+  "profiles": {
+    "kimi": [
+      {
+        "id": "kimi-k3.1-pro",
+        "name": "Kimi K3.1 Pro",
+        "provider": "kimi",
+        "region": "cn",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.8,
+          "coding": 9.7,
+          "chinese": 9.7,
+          "writing": 9.6,
+          "agentic": 9.7
+        },
+        "modalities": {
+          "image": true,
+          "video": true
+        },
+        "contextK": 1024,
+        "priceIn": 2.0,
+        "priceInCached": 0.2,
+        "priceOut": 10.0,
+        "speedTps": 55,
+        "openWeights": true,
+        "thinking": "effort",
+        "effortDefault": "max",
+        "note": "Moonshot 2026-10 开源多模态旗舰，1M 上下文，支持 reasoning_effort",
+        "apiModel": "kimi-k3.1-pro",
+        "apiProtocol": "kimi-chat"
+      },
+      {
+        "id": "kimi-k3.1-pro-highspeed",
+        "name": "Kimi K3.1 Pro HighSpeed",
+        "provider": "kimi",
+        "region": "cn",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.8,
+          "coding": 9.7,
+          "chinese": 9.7,
+          "writing": 9.6,
+          "agentic": 9.7
+        },
+        "modalities": {
+          "image": true,
+          "video": true
+        },
+        "contextK": 1024,
+        "priceIn": 4.0,
+        "priceInCached": 0.4,
+        "priceOut": 20.0,
+        "speedTps": 135,
+        "openWeights": false,
+        "thinking": "effort",
+        "effortDefault": "max",
+        "note": "K3.1 Pro 高速版，速度 2–3×，价格 ×2",
+        "apiModel": "kimi-k3.1-pro-highspeed",
+        "apiProtocol": "kimi-chat"
+      },
+      {
+        "id": "kimi-k3",
+        "name": "Kimi K3",
+        "provider": "kimi",
+        "region": "cn",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.7,
+          "coding": 9.6,
+          "chinese": 9.6,
+          "writing": 9.5,
+          "agentic": 9.5
+        },
+        "modalities": {
+          "image": true,
+          "video": true
+        },
+        "contextK": 1024,
+        "priceIn": 3.0,
+        "priceInCached": 0.3,
+        "priceOut": 15.0,
+        "speedTps": 38,
+        "openWeights": true,
+        "thinking": "effort",
+        "effortDefault": "max",
+        "note": "上一代 2.8T 旗舰，1M 上下文，缓存命中输入 $0.30",
+        "apiModel": "kimi-k3",
+        "apiProtocol": "kimi-chat"
+      },
+      {
+        "id": "kimi-k2.8-preview",
+        "name": "Kimi K2.8 Preview",
+        "provider": "kimi",
+        "region": "cn",
+        "tier": "pro",
+        "caps": {
+          "reasoning": 9.3,
+          "coding": 9.3,
+          "chinese": 9.5,
+          "writing": 9.3,
+          "agentic": 9.2
+        },
+        "modalities": {
+          "image": true,
+          "video": true
+        },
+        "contextK": 1024,
+        "priceIn": 1.0,
+        "priceInCached": 0.25,
+        "priceOut": 4.0,
+        "speedTps": 70,
+        "openWeights": false,
+        "thinking": "effort",
+        "effortDefault": "max",
+        "note": "低成本 1M 上下文主力",
+        "apiModel": "kimi-k2.8-preview",
+        "apiProtocol": "kimi-chat"
+      },
+      {
+        "id": "kimi-k2.7-code",
+        "name": "Kimi K2.7 Code",
+        "provider": "kimi",
+        "region": "cn",
+        "tier": "pro",
+        "caps": {
+          "reasoning": 9.1,
+          "coding": 9.4,
+          "chinese": 9.5,
+          "writing": 8.8,
+          "agentic": 9.2
+        },
+        "modalities": {
+          "image": true,
+          "video": true
+        },
+        "contextK": 256,
+        "priceIn": 0.95,
+        "priceInCached": 0.24,
+        "priceOut": 4.0,
+        "speedTps": 60,
+        "openWeights": true,
+        "thinking": "always",
+        "note": "编码专用模型，始终思考不可调",
+        "apiModel": "kimi-k2.7-code",
+        "apiProtocol": "kimi-chat"
+      },
+      {
+        "id": "kimi-k2.6",
+        "name": "Kimi K2.6",
+        "provider": "kimi",
+        "region": "cn",
+        "tier": "pro",
+        "caps": {
+          "reasoning": 8.9,
+          "coding": 9.0,
+          "chinese": 9.5,
+          "writing": 9.2,
+          "agentic": 9.0
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 256,
+        "priceIn": 0.95,
+        "priceInCached": 0.24,
+        "priceOut": 4.0,
+        "speedTps": 80,
+        "openWeights": true,
+        "thinking": "binary",
+        "note": "思考可开关，轻量任务低成本开源档",
+        "apiModel": "kimi-k2.6",
+        "apiProtocol": "kimi-legacy-binary"
+      }
+    ],
+    "deepseek": [
+      {
+        "id": "deepseek-v4-pro",
+        "name": "DeepSeek V4 Pro",
+        "provider": "deepseek",
+        "region": "cn",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.8,
+          "coding": 9.7,
+          "chinese": 9.7,
+          "writing": 9.4,
+          "agentic": 9.6
+        },
+        "modalities": {
+          "image": false,
+          "video": false
+        },
+        "contextK": 1024,
+        "priceIn": 1.3,
+        "priceInCached": 0.13,
+        "priceOut": 2.6,
+        "speedTps": 65,
+        "openWeights": true,
+        "thinking": "binary",
+        "note": "DeepSeek 1M 上下文开源旗舰，思考/非思考统一计价",
+        "apiModel": "deepseek-v4-pro",
+        "apiProtocol": "deepseek-chat"
+      },
+      {
+        "id": "deepseek-v4.1-flash",
+        "name": "DeepSeek V4.1 Flash",
+        "provider": "deepseek",
+        "region": "cn",
+        "tier": "pro",
+        "caps": {
+          "reasoning": 9.4,
+          "coding": 9.5,
+          "chinese": 9.6,
+          "writing": 9.2,
+          "agentic": 9.5
+        },
+        "modalities": {
+          "image": false,
+          "video": false
+        },
+        "contextK": 1024,
+        "priceIn": 0.3,
+        "priceInCached": 0.006,
+        "priceOut": 1.2,
+        "speedTps": 120,
+        "openWeights": true,
+        "thinking": "binary",
+        "note": "高性价比 Agent/Terminal 主力（deepseek-flash），缓存命中低至 $0.006/M",
+        "apiModel": "deepseek-flash",
+        "apiProtocol": "deepseek-chat"
+      }
+    ],
+    "qwen": [
+      {
+        "id": "qwen4-max",
+        "name": "Qwen4 Max",
+        "provider": "qwen",
+        "region": "cn",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.7,
+          "coding": 9.7,
+          "chinese": 9.8,
+          "writing": 9.6,
+          "agentic": 9.6
+        },
+        "modalities": {
+          "image": true,
+          "video": true
+        },
+        "contextK": 1000,
+        "priceIn": 1.5,
+        "priceInCached": 0.075,
+        "priceOut": 4.5,
+        "speedTps": 72,
+        "openWeights": false,
+        "thinking": "binary",
+        "note": "阿里云百炼 2026-11 最新旗舰，1M 上下文，Coding & Agent 全面升级",
+        "apiModel": "qwen4-max",
+        "apiProtocol": "qwen-dashscope-effort"
+      },
+      {
+        "id": "qwen3.8-max",
+        "name": "Qwen3.8 Max",
+        "provider": "qwen",
+        "region": "cn",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.6,
+          "coding": 9.6,
+          "chinese": 9.7,
+          "writing": 9.5,
+          "agentic": 9.5
+        },
+        "modalities": {
+          "image": true,
+          "video": true
+        },
+        "contextK": 1000,
+        "priceIn": 2.0,
+        "priceInCached": 0.2,
+        "priceOut": 6.0,
+        "speedTps": 68,
+        "openWeights": false,
+        "thinking": "binary",
+        "note": "2.4T MoE 多模态旗舰，Qwen Code 主力模型",
+        "apiModel": "qwen3.8-max",
+        "apiProtocol": "qwen-dashscope-effort"
+      },
+      {
+        "id": "qwen3-coder-flash",
+        "name": "Qwen3 Coder Flash",
+        "provider": "qwen",
+        "region": "cn",
+        "tier": "lite",
+        "caps": {
+          "reasoning": 8.6,
+          "coding": 9.1,
+          "chinese": 9.1,
+          "writing": 8.4,
+          "agentic": 8.9
+        },
+        "modalities": {
+          "image": false,
+          "video": false
+        },
+        "contextK": 256,
+        "priceIn": 0.144,
+        "priceInCached": 0.036,
+        "priceOut": 0.576,
+        "speedTps": 150,
+        "openWeights": true,
+        "thinking": "binary",
+        "note": "超低成本高频编码补全与轻量脚本 Agent",
+        "apiModel": "qwen3-coder-flash",
+        "apiProtocol": "default"
+      }
+    ],
+    "glm": [
+      {
+        "id": "glm-5.3",
+        "name": "GLM-5.3",
+        "provider": "glm",
+        "region": "cn",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.6,
+          "coding": 9.7,
+          "chinese": 9.7,
+          "writing": 9.4,
+          "agentic": 9.6
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 256,
+        "priceIn": 1.4,
+        "priceInCached": 0.26,
+        "priceOut": 4.4,
+        "speedTps": 75,
+        "openWeights": true,
+        "thinking": "binary",
+        "note": "智谱 Z.ai 前沿编码与安全 Agent 开源旗舰",
+        "apiModel": "glm-5.3",
+        "apiProtocol": "zai-glm-effort"
+      },
+      {
+        "id": "glm-5.2",
+        "name": "GLM-5.2",
+        "provider": "glm",
+        "region": "cn",
+        "tier": "pro",
+        "caps": {
+          "reasoning": 9.4,
+          "coding": 9.4,
+          "chinese": 9.6,
+          "writing": 9.3,
+          "agentic": 9.4
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 1000,
+        "priceIn": 1.4,
+        "priceInCached": 0.26,
+        "priceOut": 4.4,
+        "speedTps": 70,
+        "openWeights": true,
+        "thinking": "binary",
+        "note": "长程任务与 1M 上下文 Agent 开源主力",
+        "apiModel": "glm-5.2",
+        "apiProtocol": "zai-glm-binary"
+      },
+      {
+        "id": "glm-5.3-flash",
+        "name": "GLM-5.3 Flash",
+        "provider": "glm",
+        "region": "cn",
+        "tier": "lite",
+        "caps": {
+          "reasoning": 8.9,
+          "coding": 9.1,
+          "chinese": 9.3,
+          "writing": 8.8,
+          "agentic": 9.0
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 256,
+        "priceIn": 0.15,
+        "priceInCached": 0.03,
+        "priceOut": 0.5,
+        "speedTps": 160,
+        "openWeights": true,
+        "thinking": "binary",
+        "note": "320B/18B MoE 原生多模态高性价比编码 Agent 轻量档",
+        "apiModel": "glm-5.3-flash",
+        "apiProtocol": "zai-glm-effort"
+      }
+    ],
+    "minimax": [
+      {
+        "id": "minimax-m3",
+        "name": "MiniMax M3",
+        "provider": "minimax",
+        "region": "cn",
+        "tier": "pro",
+        "caps": {
+          "reasoning": 9.2,
+          "coding": 9.3,
+          "chinese": 9.5,
+          "writing": 9.3,
+          "agentic": 9.3
+        },
+        "modalities": {
+          "image": true,
+          "video": true
+        },
+        "contextK": 1000,
+        "priceIn": 0.3,
+        "priceInCached": 0.06,
+        "priceOut": 1.2,
+        "speedTps": 95,
+        "openWeights": false,
+        "thinking": "binary",
+        "note": "MiniMax Agent / MiniMax Code 1M 多模态低价主力",
+        "apiModel": "minimax-m3",
+        "apiProtocol": "default"
+      },
+      {
+        "id": "minimax-m3.1-flash",
+        "name": "MiniMax M3.1 Flash",
+        "provider": "minimax",
+        "region": "cn",
+        "tier": "lite",
+        "caps": {
+          "reasoning": 8.8,
+          "coding": 9.0,
+          "chinese": 9.3,
+          "writing": 8.9,
+          "agentic": 9.1
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 1000,
+        "priceIn": 0.15,
+        "priceInCached": 0.015,
+        "priceOut": 0.6,
+        "speedTps": 170,
+        "openWeights": false,
+        "thinking": "binary",
+        "note": "极速低成本 1M 上下文 Agent 轻量档",
+        "apiModel": "minimax-m3.1-flash",
+        "apiProtocol": "openai-chat-effort"
+      }
+    ],
+    "doubao": [
+      {
+        "id": "doubao-seed-2.1-pro",
+        "name": "Doubao Seed 2.1 Pro",
+        "provider": "doubao",
+        "region": "cn",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.4,
+          "coding": 9.5,
+          "chinese": 9.7,
+          "writing": 9.5,
+          "agentic": 9.4
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 1000,
+        "priceIn": 0.85,
+        "priceInCached": 0.17,
+        "priceOut": 4.2,
+        "speedTps": 85,
+        "openWeights": false,
+        "thinking": "effort",
+        "note": "字节火山引擎 / TRAE 旗舰（约 ¥6/¥30 每百万 token），前端与 1M 上下文表现突出",
+        "apiModel": "doubao-seed-2.1-pro",
+        "apiProtocol": "ark-chat-effort"
+      },
+      {
+        "id": "doubao-seed-evolving",
+        "name": "Doubao Seed Evolving",
+        "provider": "doubao",
+        "region": "cn",
+        "tier": "pro",
+        "caps": {
+          "reasoning": 9.3,
+          "coding": 9.5,
+          "chinese": 9.6,
+          "writing": 9.2,
+          "agentic": 9.5
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 1000,
+        "priceIn": 0.85,
+        "priceInCached": 0.17,
+        "priceOut": 4.2,
+        "speedTps": 95,
+        "openWeights": false,
+        "thinking": "effort",
+        "note": "火山引擎持续演进的 Coding & Agent 专用滚动版",
+        "apiModel": "doubao-seed-evolving",
+        "apiProtocol": "ark-chat-effort"
+      }
+    ],
+    "claude": [
+      {
+        "id": "claude-fable-5-2",
+        "name": "Claude Fable 5.2",
+        "provider": "anthropic",
+        "region": "us",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.9,
+          "coding": 9.9,
+          "chinese": 9.6,
+          "writing": 9.8,
+          "agentic": 9.9
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 1000,
+        "priceIn": 8.0,
+        "priceInCached": 0.2,
+        "priceOut": 40.0,
+        "speedTps": 58,
+        "openWeights": false,
+        "thinking": "budget",
+        "note": "Anthropic 超旗舰，极端复杂架构与长程自主 Agent 标杆",
+        "apiModel": "claude-fable-5-2",
+        "apiProtocol": "anthropic-messages-adaptive"
+      },
+      {
+        "id": "claude-opus-5-5",
+        "name": "Claude Opus 5.5",
+        "provider": "anthropic",
+        "region": "us",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.8,
+          "coding": 9.9,
+          "chinese": 9.5,
+          "writing": 9.7,
+          "agentic": 9.8
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 1000,
+        "priceIn": 4.0,
+        "priceInCached": 0.2,
+        "priceOut": 20.0,
+        "speedTps": 72,
+        "openWeights": false,
+        "thinking": "budget",
+        "note": "Claude Code 核心旗舰，复杂重构与安全审计主力",
+        "apiModel": "claude-opus-5-5",
+        "apiProtocol": "anthropic-messages-adaptive"
+      },
+      {
+        "id": "claude-sonnet-5-5",
+        "name": "Claude Sonnet 5.5",
+        "provider": "anthropic",
+        "region": "us",
+        "tier": "pro",
+        "caps": {
+          "reasoning": 9.5,
+          "coding": 9.7,
+          "chinese": 9.4,
+          "writing": 9.5,
+          "agentic": 9.6
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 1000,
+        "priceIn": 2.0,
+        "priceInCached": 0.1,
+        "priceOut": 10.0,
+        "speedTps": 95,
+        "openWeights": false,
+        "thinking": "budget",
+        "note": "日常编码 Agent 性价比主力，缓存读取仅 $0.10/M（5%）",
+        "apiModel": "claude-sonnet-5-5",
+        "apiProtocol": "anthropic-messages-adaptive"
+      },
+      {
+        "id": "claude-haiku-5-5",
+        "name": "Claude Haiku 5.5",
+        "provider": "anthropic",
+        "region": "us",
+        "tier": "lite",
+        "caps": {
+          "reasoning": 8.6,
+          "coding": 8.9,
+          "chinese": 9.0,
+          "writing": 8.9,
+          "agentic": 8.9
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 200,
+        "priceIn": 0.1,
+        "priceInCached": 0.01,
+        "priceOut": 0.5,
+        "speedTps": 180,
+        "openWeights": false,
+        "thinking": "budget",
+        "note": "极低成本高速轻量档（$0.10/$0.50），适合子 Agent 与高频提取",
+        "apiModel": "claude-haiku-5-5",
+        "apiProtocol": "anthropic-messages-adaptive"
+      }
+    ],
+    "openai": [
+      {
+        "id": "gpt-6.2-astra",
+        "name": "GPT-6.2 Astra",
+        "provider": "openai",
+        "region": "us",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.9,
+          "coding": 9.9,
+          "chinese": 9.5,
+          "writing": 9.7,
+          "agentic": 9.8
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 1000,
+        "priceIn": 8.0,
+        "priceInCached": 0.8,
+        "priceOut": 40.0,
+        "speedTps": 62,
+        "openWeights": false,
+        "thinking": "effort",
+        "note": "OpenAI 2026-11 超旗舰推理与 Codex 深度任务模型",
+        "apiModel": "gpt-6.2-astra",
+        "apiProtocol": "openai-responses"
+      },
+      {
+        "id": "gpt-6.2-sol",
+        "name": "GPT-6.2 Sol",
+        "provider": "openai",
+        "region": "us",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.7,
+          "coding": 9.8,
+          "chinese": 9.4,
+          "writing": 9.6,
+          "agentic": 9.7
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 1000,
+        "priceIn": 2.0,
+        "priceInCached": 0.2,
+        "priceOut": 10.0,
+        "speedTps": 90,
+        "openWeights": false,
+        "thinking": "effort",
+        "note": "Codex CLI / Agent 主力旗舰，质量与成本均衡（$2/$10）",
+        "apiModel": "gpt-6.2-sol",
+        "apiProtocol": "openai-responses"
+      },
+      {
+        "id": "gpt-6.1-terra",
+        "name": "GPT-6.1 Terra",
+        "provider": "openai",
+        "region": "us",
+        "tier": "pro",
+        "caps": {
+          "reasoning": 9.3,
+          "coding": 9.4,
+          "chinese": 9.2,
+          "writing": 9.3,
+          "agentic": 9.3
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 400,
+        "priceIn": 1.0,
+        "priceInCached": 0.1,
+        "priceOut": 5.0,
+        "speedTps": 115,
+        "openWeights": false,
+        "thinking": "effort",
+        "note": "中档高性价比工程与工具调用模型（$1/$5）",
+        "apiModel": "gpt-6.1-terra",
+        "apiProtocol": "openai-responses"
+      },
+      {
+        "id": "gpt-6-luna",
+        "name": "GPT-6 Luna",
+        "provider": "openai",
+        "region": "us",
+        "tier": "lite",
+        "caps": {
+          "reasoning": 8.6,
+          "coding": 8.8,
+          "chinese": 8.8,
+          "writing": 8.8,
+          "agentic": 8.8
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 400,
+        "priceIn": 0.1,
+        "priceInCached": 0.01,
+        "priceOut": 0.5,
+        "speedTps": 190,
+        "openWeights": false,
+        "thinking": "effort",
+        "note": "超低价高频路由/提取/子任务模型（$0.10/$0.50）",
+        "apiModel": "gpt-6-luna",
+        "apiProtocol": "openai-responses"
+      }
+    ],
+    "gemini": [
+      {
+        "id": "gemini-4-argon",
+        "name": "Gemini 4 Argon",
+        "provider": "gemini",
+        "region": "us",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.8,
+          "coding": 9.7,
+          "chinese": 9.5,
+          "writing": 9.6,
+          "agentic": 9.7
+        },
+        "modalities": {
+          "image": true,
+          "audio": true,
+          "video": true
+        },
+        "contextK": 1000,
+        "priceIn": 2.0,
+        "priceInCached": 0.2,
+        "priceOut": 10.0,
+        "speedTps": 82,
+        "openWeights": false,
+        "thinking": "budget",
+        "minThinkingBudget": 1024,
+        "note": "Google 2026-11 全模态（图/音/视）旗舰（$2/$10）",
+        "apiModel": "gemini-4-argon",
+        "apiProtocol": "gemini-interactions"
+      },
+      {
+        "id": "gemini-3.8-flash",
+        "name": "Gemini 3.8 Flash",
+        "provider": "gemini",
+        "region": "us",
+        "tier": "pro",
+        "caps": {
+          "reasoning": 9.4,
+          "coding": 9.5,
+          "chinese": 9.3,
+          "writing": 9.3,
+          "agentic": 9.5
+        },
+        "modalities": {
+          "image": true,
+          "audio": true,
+          "video": true
+        },
+        "contextK": 1000,
+        "priceIn": 0.75,
+        "priceInCached": 0.075,
+        "priceOut": 3.75,
+        "speedTps": 145,
+        "openWeights": false,
+        "thinking": "budget",
+        "note": "Google Agent Platform / CodeMender 全模态高速主力（$0.75/$3.75）",
+        "apiModel": "gemini-3.8-flash",
+        "apiProtocol": "gemini-interactions"
+      },
+      {
+        "id": "gemini-3.5-flash-lite",
+        "name": "Gemini 3.5 Flash-Lite",
+        "provider": "gemini",
+        "region": "us",
+        "tier": "lite",
+        "caps": {
+          "reasoning": 8.6,
+          "coding": 8.8,
+          "chinese": 8.9,
+          "writing": 8.8,
+          "agentic": 8.8
+        },
+        "modalities": {
+          "image": true,
+          "audio": true,
+          "video": true
+        },
+        "contextK": 1000,
+        "priceIn": 0.3,
+        "priceInCached": 0.03,
+        "priceOut": 2.5,
+        "speedTps": 210,
+        "openWeights": false,
+        "thinking": "budget",
+        "note": "1M 上下文极速全模态轻量档（$0.30/$2.50）",
+        "apiModel": "gemini-3.5-flash-lite",
+        "apiProtocol": "gemini-interactions"
+      }
+    ],
+    "xai": [
+      {
+        "id": "grok-4.7",
+        "name": "Grok 4.7",
+        "provider": "xai",
+        "region": "us",
+        "tier": "flagship",
+        "caps": {
+          "reasoning": 9.7,
+          "coding": 9.7,
+          "chinese": 9.2,
+          "writing": 9.4,
+          "agentic": 9.6
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 500,
+        "priceIn": 2.0,
+        "priceInCached": 0.2,
+        "priceOut": 6.0,
+        "speedTps": 110,
+        "openWeights": false,
+        "thinking": "effort",
+        "note": "xAI 推荐编码与 Agent 旗舰（$2/$6，500K 上下文）",
+        "apiModel": "grok-4.7",
+        "apiProtocol": "xai-responses-xhigh"
+      },
+      {
+        "id": "grok-4.3",
+        "name": "Grok 4.3",
+        "provider": "xai",
+        "region": "us",
+        "tier": "pro",
+        "caps": {
+          "reasoning": 9.3,
+          "coding": 9.3,
+          "chinese": 9.0,
+          "writing": 9.1,
+          "agentic": 9.2
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 1000,
+        "priceIn": 1.25,
+        "priceInCached": 0.125,
+        "priceOut": 5.0,
+        "speedTps": 120,
+        "openWeights": false,
+        "thinking": "effort",
+        "note": "1M 上下文均衡推理与工程档（$1.25/$5）",
+        "apiModel": "grok-4.3",
+        "apiProtocol": "xai-responses-capped-medium"
+      },
+      {
+        "id": "grok-4.1-fast",
+        "name": "Grok 4.1 Fast",
+        "provider": "xai",
+        "region": "us",
+        "tier": "lite",
+        "caps": {
+          "reasoning": 8.6,
+          "coding": 8.8,
+          "chinese": 8.7,
+          "writing": 8.7,
+          "agentic": 8.9
+        },
+        "modalities": {
+          "image": true,
+          "video": false
+        },
+        "contextK": 2000,
+        "priceIn": 0.2,
+        "priceInCached": 0.05,
+        "priceOut": 0.5,
+        "speedTps": 195,
+        "openWeights": false,
+        "thinking": "effort",
+        "note": "已退役模型（保留历史 ID，不参与路由）",
+        "apiModel": "grok-4.1-fast",
+        "apiProtocol": "xai-responses",
+        "deprecated": true
+      }
+    ]
+  }
+}

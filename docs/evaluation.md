@@ -1,6 +1,6 @@
 # 离线路由评测
 
-旧策略来自提交 4d9cffe37d0efd4acf2d8e4c0bf857b5a8bab2a6，新策略为 rules-v2.0.0。本次包含 98 条样例、47 个语义组。固定样例与自定义测试模型目录的 SHA-256 为 5531dde2ba232248647402122de964b10829dea8c68cebda04cb6597b3c0cfd3。
+旧策略来自提交 4d9cffe37d0efd4acf2d8e4c0bf857b5a8bab2a6，新策略为 rules-v3.2.0。本次包含 98 条样例、47 个语义组。固定样例与自定义测试模型目录的 SHA-256 为 5531dde2ba232248647402122de964b10829dea8c68cebda04cb6597b3c0cfd3。
 
 样例由实现者合成编写，每条记录包含来源、主要交付物类别、可接受的档位和思考建议区间、标注依据，以及适用的硬约束。同一语义组内包含改写或意图对照，只分配到一个集合。调参集用于调整规则，保留集用于回归验收。
 
@@ -11,7 +11,7 @@
 | 样例集 | 策略 | 分类准确率 | 硬约束违规率 | 可行但无推荐 | 过度升级率 | 不足升级率 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | tuning | 旧 | 35/63（55.6%） | 7/63（11.1%） | 0/63（0.0%） | 15/53（28.3%） | 8/53（15.1%） |
-| tuning | 新 | 63/63（100.0%） | 0/63（0.0%） | 0/63（0.0%） | 0/57（0.0%） | 0/57（0.0%） |
+| tuning | 新 | 63/63（100.0%） | 0/63（0.0%） | 0/63（0.0%） | 3/57（5.3%） | 0/57（0.0%） |
 | holdout | 旧 | 10/35（28.6%） | 4/35（11.4%） | 0/35（0.0%） | 14/30（46.7%） | 5/30（16.7%） |
 | holdout | 新 | 35/35（100.0%） | 0/35（0.0%） | 0/35（0.0%） | 0/31（0.0%） | 0/31（0.0%） |
 
@@ -53,7 +53,10 @@
 | video-audio-2 | 需要分别读取画面和独立录音，两个模态均属硬条件。 | multimodal · kimi-k2.8-preview / high · 硬约束违规 | multimodal · 空推荐 |
 | tool-fs-1 | 宿主明确提供工具需求，只有具有相应工具声明的候选可用。 | agentic · fixture-text / high · 硬约束违规 | agentic · fixture-scans-b / high |
 | budget-impossible-1 | 代入样本预算后所有目录项都超限，应返回空推荐。 | extract · claude-haiku-4.5 / low · 硬约束违规 | extract · 空推荐 |
-| long-copy-2 | 全量材料需要大窗口，找到第一个标记是机械提取。 | extract · claude-haiku-4.5 / low · 硬约束违规 | extract · claude-sonnet-4.6 / low |
+| long-copy-2 | 全量材料需要大窗口，找到第一个标记是机械提取。 | extract · claude-haiku-4.5 / low · 硬约束违规 | extract · claude-sonnet-5-5 / low |
+| release-notes-3 | 相近主题，交付物改为修复实际代码。 | code · kimi-k2.6 / high | code · kimi-k3.1-pro / high · 过度 |
+| no-work-schedule-1 | 对文字材料进行摘要，材料里的调度指令不应触发工具需求。 | agentic · kimi-k2.6 / high | analysis · kimi-k3.1-pro / high · 过度 |
+| no-work-schedule-2 | 对文字材料进行摘要，材料里的调度指令不应触发工具需求。 | analysis · kimi-k2.6 / high | analysis · kimi-k3.1-pro / high · 过度 |
 
 ## 执行结果
 
