@@ -6,8 +6,9 @@ $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Write-Host "==> 检查 Node.js"
 try {
   $v = (node -v)
+  if ($LASTEXITCODE -ne 0) { throw "无法读取 Node 版本" }
   $major = [int](node -p "process.versions.node.split('.')[0]")
-  if ($major -lt 18) { throw "版本过低" }
+  if ($LASTEXITCODE -ne 0 -or $major -lt 18) { throw "版本过低或无法读取" }
   Write-Host "✓ Node $v"
 } catch {
   Write-Host "✗ 需要 Node.js ≥ 18，请先安装" -ForegroundColor Red
@@ -16,10 +17,12 @@ try {
 
 Write-Host "==> 注册到 Kimi Code（`$env:USERPROFILE\.kimi-code\mcp.json）"
 node "$Dir\scripts\register-mcp.mjs" "$env:USERPROFILE\.kimi-code\mcp.json" "$Dir"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "==> 注册到 Claude Code"
 if (Get-Command claude -ErrorAction SilentlyContinue) {
   claude mcp add agent-model-router -- node "$Dir\mcp-server.mjs"
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   Write-Host "✓ Claude Code MCP 已注册"
 } else {
   Write-Host "- 未检测到 claude CLI，跳过（装好后可手动执行：claude mcp add agent-model-router -- node `"$Dir\mcp-server.mjs`"）"
@@ -28,9 +31,8 @@ if (Get-Command claude -ErrorAction SilentlyContinue) {
 Write-Host "==> 安装 Claude Code 技能"
 if (Test-Path "$env:USERPROFILE\.claude") {
   $skillDst = "$env:USERPROFILE\.claude\skills\model-router"
-  if (Test-Path $skillDst) { Remove-Item -Recurse -Force $skillDst }
-  New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\skills" | Out-Null
-  Copy-Item -Recurse "$Dir\skills\model-router" $skillDst
+  New-Item -ItemType Directory -Force $skillDst | Out-Null
+  Copy-Item -LiteralPath "$Dir\skills\model-router\SKILL.md" -Destination $skillDst -Force
   Write-Host "✓ 技能已安装到 $skillDst"
 } else {
   Write-Host "- 未检测到 ~/.claude 目录，跳过技能安装"

@@ -121,7 +121,7 @@ function render({ results, regressions, checksum }, options) {
     '', '成功率使用已经标明成功或失败且有判据的反馈。成本、P50 和 P95 只使用实测值，分位数采用最近秩。每项指标单独标注样本量。影子推荐、模型不匹配的执行及单纯采纳反馈均排除于策略执行指标之外。不同版本的执行记录可能对应不同任务分布。',
     '', '## 回归验收', '')
   if (options.check) {
-    lines.push(regressions.length ? `检查失败（${regressions.length} 项）。` : '检查通过。固定输入逐项重放一致，保留集无新增硬约束违规或漏荐，关键任务未出现新增分类或档位错误。')
+    lines.push(regressions.length ? `检查失败（${regressions.length} 项）。` : '检查通过。固定输入逐项重放一致，保留集硬约束违规与漏荐均为 0，关键任务未出现新增分类或档位错误。')
     if (regressions.length) lines.push('', ...regressions.map(item => `- ${item}`))
   } else lines.push('运行 `node eval/replay.mjs --check` 执行固定输入和保留集验收。')
   lines.push('', '本次实测命令、环境和剩余边界见 [集成验证](integration-test.md)。')

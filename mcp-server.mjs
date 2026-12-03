@@ -9,7 +9,7 @@
 //   explain_route     — 拆解候选模型过滤原因、评分组成与门控变化
 // ─────────────────────────────────────────────────────────────────
 import { createInterface } from 'node:readline'
-import { availableProfiles, decide, explainRoute, modelsFor, readConfig } from './router.mjs'
+import { availablePresets, availableProfiles, decide, explainRoute, modelsFor, readConfig, validateProfile } from './router.mjs'
 import { CONTEXT_SCHEMA, isObject } from './lib/context.mjs'
 import { feedbackLogPath, FEEDBACK_SCHEMA, readFeedbackLog, recordFeedback, recordRoute } from './lib/feedback.mjs'
 import { executionSummary } from './eval/evaluate.mjs'
@@ -17,7 +17,7 @@ import { executionSummary } from './eval/evaluate.mjs'
 const SERVER_INFO = { name: 'agent-model-router', version: '2.0.0' }
 const PROTOCOL_VERSION = '2024-11-05'
 const PROFILES = availableProfiles()
-const PRESETS = ['quality', 'balanced', 'budget', 'speed']
+const PRESETS = availablePresets()
 
 function loadServerConfig(args) {
   if (args.length === 0) return {}
@@ -33,6 +33,11 @@ try {
   process.exit(1)
 }
 
+const PROFILE_SCHEMA = config.models == null
+  ? { type: 'string', enum: PROFILES, description: `模型库：${PROFILES.join(' / ')}（默认 ${config.profile ?? 'kimi'}）` }
+  : { type: 'string', minLength: 1, description: `自定义模型库标签（默认 ${config.profile ?? 'kimi'}）` }
+const PRESET_SCHEMA = { type: 'string', enum: PRESETS, default: config.preset ?? 'balanced', description: '决策偏好' }
+
 const TOOLS = [
   {
     name: 'route_prompt',
@@ -42,8 +47,8 @@ const TOOLS = [
       type: 'object',
       properties: {
         prompt: { type: 'string', description: '用户的原始提示词 / 任务描述' },
-        profile: { type: 'string', enum: PROFILES, description: `模型库：${PROFILES.join(' / ')}（默认 kimi）` },
-        preset: { type: 'string', enum: PRESETS, description: '决策偏好，默认 balanced' },
+        profile: PROFILE_SCHEMA,
+        preset: PRESET_SCHEMA,
         context: CONTEXT_SCHEMA,
         record: { type: 'boolean', default: false },
         calibrate: { type: 'boolean', default: false, description: '是否启用本地反馈日志的经验贝叶斯校准' },
@@ -56,7 +61,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        profile: { type: 'string', enum: PROFILES, description: `模型库：${PROFILES.join(' / ')}（默认 kimi）` },
+        profile: PROFILE_SCHEMA,
       },
     },
   },
@@ -84,8 +89,8 @@ const TOOLS = [
       type: 'object',
       properties: {
         prompt: { type: 'string', description: '用户的原始提示词 / 任务描述' },
-        profile: { type: 'string', enum: PROFILES, description: `模型库：${PROFILES.join(' / ')}（默认 kimi）` },
-        preset: { type: 'string', enum: PRESETS, description: '决策偏好，默认 balanced' },
+        profile: PROFILE_SCHEMA,
+        preset: PRESET_SCHEMA,
         context: CONTEXT_SCHEMA,
         calibrate: { type: 'boolean', default: false, description: '是否启用本地反馈日志的经验贝叶斯校准' },
       },
@@ -104,29 +109,15 @@ function textResult(obj) {
   return { content: [{ type: 'text', text: typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2) }] }
 }
 
-function validateProfile(profile) {
-  if (profile === undefined) return undefined
-  if (typeof profile !== 'string' || !PROFILES.includes(profile)) {
-    throw new TypeError(`profile must be one of: ${PROFILES.join(', ')}`)
-  }
-  return profile
-}
-
-function validatePreset(preset) {
-  if (preset === undefined) return undefined
-  if (typeof preset !== 'string' || !PRESETS.includes(preset)) {
-    throw new TypeError(`preset must be one of: ${PRESETS.join(', ')}`)
-  }
-  return preset
-}
-
 function handle(msg) {
-  if (!isObject(msg)) return
-  const { id, method, params } = msg
-  if (typeof method !== 'string') {
-    if (id !== undefined) replyError(id, -32600, 'invalid request')
-    return
+  const id = msg?.id
+  const validId = typeof id === 'string' || Number.isSafeInteger(id)
+  if (!isObject(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string' ||
+      (Object.hasOwn(msg, 'id') && !validId)) {
+    return replyError(validId ? id : null, -32600, 'invalid request')
   }
+  if (id === undefined) return
+  const { method, params } = msg
   switch (method) {
     case 'initialize':
       if (params !== undefined && !isObject(params)) return replyError(id, -32602, 'initialize params must be an object')
@@ -134,9 +125,6 @@ function handle(msg) {
         return replyError(id, -32602, 'protocolVersion must be a string')
       }
       reply(id, { protocolVersion: PROTOCOL_VERSION, capabilities: { tools: {} }, serverInfo: SERVER_INFO })
-      break
-    case 'notifications/initialized':
-    case 'initialized':
       break
     case 'ping':
       reply(id, {})
@@ -152,15 +140,14 @@ function handle(msg) {
       try {
         if (!isObject(params) || typeof params.name !== 'string') return replyError(id, -32602, 'tool name must be a string')
         const name = params.name
-        const a = params.arguments ?? {}
+        const { arguments: a = {} } = params
         if (!isObject(a)) return replyError(id, -32602, 'tool arguments must be an object')
         if (name === 'route_prompt') {
           if (a.prompt !== undefined && typeof a.prompt !== 'string') throw new TypeError('prompt must be a string')
           if (!a.prompt?.trim() && !a.context?.goal && !a.context?.taskType) throw new TypeError('provide a prompt or a structured goal')
           if (a.record !== undefined && typeof a.record !== 'boolean') throw new TypeError('record must be a boolean')
           if (a.calibrate !== undefined && typeof a.calibrate !== 'boolean') throw new TypeError('calibrate must be a boolean')
-          const profile = validateProfile(a.profile) ?? config.profile
-          const preset = validatePreset(a.preset) ?? config.preset
+          const { profile = config.profile, preset = config.preset } = a
           const report = decide(a.prompt, {
             profile,
             preset,
@@ -170,7 +157,8 @@ function handle(msg) {
           })
           reply(id, textResult(a.record ? recordRoute(report, { entrypoint: 'mcp' }) : report))
         } else if (name === 'list_models') {
-          const profile = validateProfile(a.profile) ?? config.profile
+          const { profile = config.profile } = a
+          if (profile !== undefined) validateProfile(profile, config.models)
           const models = config.models ?? modelsFor(profile)
           reply(id, textResult(models.map(m => ({
             id: m.id,
@@ -183,6 +171,7 @@ function handle(msg) {
             deprecated: Boolean(m.deprecated),
             caps: m.caps,
             modalities: m.modalities,
+            tools: m.tools ?? [],
             contextK: m.contextK,
             priceIn: m.priceIn,
             priceInCached: m.priceInCached ?? null,
@@ -218,8 +207,7 @@ function handle(msg) {
           if (a.prompt !== undefined && typeof a.prompt !== 'string') throw new TypeError('prompt must be a string')
           if (!a.prompt?.trim() && !a.context?.goal && !a.context?.taskType) throw new TypeError('provide a prompt or a structured goal')
           if (a.calibrate !== undefined && typeof a.calibrate !== 'boolean') throw new TypeError('calibrate must be a boolean')
-          const profile = validateProfile(a.profile) ?? config.profile
-          const preset = validatePreset(a.preset) ?? config.preset
+          const { profile = config.profile, preset = config.preset } = a
           const explanation = explainRoute(a.prompt, {
             profile,
             preset,
@@ -238,7 +226,7 @@ function handle(msg) {
       break
     }
     default:
-      if (id !== undefined) replyError(id, -32601, 'method not found')
+      replyError(id, -32601, 'method not found')
   }
 }
 
@@ -246,9 +234,12 @@ const rl = createInterface({ input: process.stdin, terminal: false })
 rl.on('line', (line) => {
   const t = line.trim()
   if (!t) return
+  let message
   try {
-    handle(JSON.parse(t))
+    message = JSON.parse(t)
   } catch {
-    // 无法解析的行直接忽略（fail-open）
+    replyError(null, -32700, 'parse error')
+    return
   }
+  handle(message)
 })

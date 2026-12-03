@@ -14,19 +14,18 @@ echo "==> 注册到 Kimi Code（~/.kimi-code/mcp.json）"
 node "$DIR/scripts/register-mcp.mjs" "$HOME/.kimi-code/mcp.json" "$DIR"
 
 echo "==> 注册到 Claude Code"
-# 展示/注册用 Windows 原生路径（Git Bash 的 /d/... 路径其他程序不认）
-WIN_DIR=$(node -p "process.argv[1].replace(/\\\\/g,'/')" "$DIR")
+SERVER="$(node -p "require('node:path').resolve(process.argv[1], 'mcp-server.mjs')" "$DIR")"
 if command -v claude >/dev/null 2>&1; then
-  claude mcp add agent-model-router -- node "$WIN_DIR/mcp-server.mjs" && echo "✓ Claude Code MCP 已注册"
+  claude mcp add agent-model-router -- node "$SERVER"
+  echo "✓ Claude Code MCP 已注册"
 else
-  echo "- 未检测到 claude CLI，跳过（装好后可手动执行：claude mcp add agent-model-router -- node \"$WIN_DIR/mcp-server.mjs\"）"
+  echo "- 未检测到 claude CLI，跳过（装好后可手动执行：claude mcp add agent-model-router -- node \"$SERVER\"）"
 fi
 
 echo "==> 安装 Claude Code 技能"
 if [ -d "$HOME/.claude" ]; then
-  mkdir -p "$HOME/.claude/skills"
-  rm -rf "$HOME/.claude/skills/model-router"
-  cp -r "$DIR/skills/model-router" "$HOME/.claude/skills/model-router"
+  mkdir -p "$HOME/.claude/skills/model-router"
+  cp "$DIR/skills/model-router/SKILL.md" "$HOME/.claude/skills/model-router/SKILL.md"
   echo "✓ 技能已安装到 ~/.claude/skills/model-router"
 else
   echo "- 未检测到 ~/.claude 目录，跳过技能安装"
