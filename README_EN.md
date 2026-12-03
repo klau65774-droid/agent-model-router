@@ -148,7 +148,7 @@ For environments without MCP support, use the CLI directly plus `AGENTS.md` guid
 
 ## Structured inputs and output contract
 
-Use `--context task.json` with the CLI, or include `context` in a `route_prompt` or Hook payload. In the context, `goal` defines the request separately from any material supplied as `prompt`. An explicit `taskType` takes precedence over the inferred category. The context can also declare `inputTypes`, `requiredTools`, `inputTokens`, `expectedOutputTokens`, `failureImpact` and `budget.maxEstimatedUsd`. A budget requires an output token estimate. See the full [context and output contract](README.md#结构化上下文).
+Use `--context task.json` with the CLI, or include `context` in a `route_prompt` or Hook payload. In the context, `goal` defines the request separately from any material supplied as `prompt`. An explicit `taskType` takes precedence over the inferred category. The context can also declare `inputTypes`, `requiredTools`, `inputTokens`, `expectedOutputTokens`, `failureImpact` and `budget.maxEstimatedUsd`. A budget requires an estimate of billable output tokens and a total input count for unmeasured attachments or full-document material. Missing budget inputs produce `constraints.status: incomplete`. See the full [context and output contract](README.md#结构化上下文).
 
 ```jsonc
 {
@@ -176,7 +176,7 @@ Use `--context task.json` with the CLI, or include `context` in a `route_prompt`
 
 ## Custom model library
 
-`router.config.json` can switch the default library or replace models entirely. Pass it via `--config` to the CLI, Hook or MCP server.
+`router.config.json` can switch the default library or replace models entirely. Pass it via `--config` to the CLI, Hook or MCP server. Use a supported built-in `profile` and `preset`. When `models` provides a custom catalog, `profile` can serve as a custom label.
 
 ```json
 {

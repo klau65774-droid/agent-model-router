@@ -71,20 +71,41 @@ const PRESET_WEIGHTS = {
   speed: { q: 0.30, c: 0.15, s: 0.55 },
 }
 const TIER_LEVEL = new Map([['lite', 0], ['pro', 1], ['flagship', 2]])
+const FALLBACK_PROTOCOLS = new Map([
+  ['anthropic', 'anthropic-messages-adaptive'],
+  ['openai', 'openai-responses'],
+  ['gemini', 'gemini-interactions'],
+])
+
+export function availablePresets() {
+  return Object.keys(PRESET_WEIGHTS)
+}
+
+export function validatePreset(preset) {
+  if (typeof preset !== 'string' || !Object.hasOwn(PRESET_WEIGHTS, preset)) {
+    throw new TypeError(`preset must be one of: ${availablePresets().join(', ')}`)
+  }
+}
+
+export function validateProfile(profile, models = null) {
+  if (typeof profile !== 'string' || !profile.trim()) throw new TypeError('profile must be a nonempty string')
+  if (models == null && !availableProfiles().includes(profile)) {
+    throw new TypeError(`profile must be one of: ${availableProfiles().join(', ')}`)
+  }
+}
 
 export function apiParamsFor(model, effort) {
   if (model.thinking === 'always') return {}
-  const protocol = model.apiProtocol ?? null
-  const provider = model.provider ?? null
+  const protocol = model.apiProtocol ?? FALLBACK_PROTOCOLS.get(model.provider)
 
   if (protocol === 'default') return {}
-  if (protocol === 'anthropic-messages-adaptive' || provider === 'anthropic') {
+  if (protocol === 'anthropic-messages-adaptive') {
     return { thinking: { type: 'adaptive' }, output_config: { effort } }
   }
-  if (protocol === 'openai-responses' || provider === 'openai') {
+  if (protocol === 'openai-responses') {
     return { reasoning: { effort } }
   }
-  if (protocol === 'gemini-interactions' || provider === 'gemini') {
+  if (protocol === 'gemini-interactions') {
     const level = effort === 'max' ? 'high' : effort
     return { generation_config: { thinking_level: level } }
   }
@@ -110,7 +131,7 @@ export function apiParamsFor(model, effort) {
   if (protocol === 'qwen-dashscope-effort' || protocol === 'ark-chat-effort' || protocol === 'openai-chat-effort') {
     return { reasoning_effort: effort }
   }
-  // Generic fallback for custom / fixture models without apiProtocol
+  // Generic thinking controls for custom catalogs.
   if (model.thinking === 'effort') return { reasoning_effort: effort }
   if (model.thinking === 'binary') {
     return effort === 'low' ? { thinking: { type: 'disabled' } } : { thinking: { type: 'enabled', keep: 'all' } }
@@ -118,18 +139,19 @@ export function apiParamsFor(model, effort) {
   return {}
 }
 
-function effectiveInputPrice(model, cacheHitRate = 0, { strict = false } = {}) {
+function effectiveInputPrice(model, cacheHitRate = 0) {
   if (!Number.isFinite(model.priceIn) || model.priceIn < 0) return null
   if (!cacheHitRate) return model.priceIn
   if (Number.isFinite(model.priceInCached) && model.priceInCached >= 0) {
     return model.priceIn * (1 - cacheHitRate) + model.priceInCached * cacheHitRate
   }
   // Never fabricate a cache discount during hard budget validation
-  return strict ? model.priceIn : model.priceIn
+  return model.priceIn
 }
 
-function estimatedCost(model, { inputTokens, expectedOutputTokens, cacheHitRate = 0 }) {
-  const priceIn = effectiveInputPrice(model, cacheHitRate, { strict: true })
+function estimatedCost(model, { inputTokens, expectedOutputTokens, cacheHitRate = 0, budgetMissingFields = [] }) {
+  if (budgetMissingFields.length) return null
+  const priceIn = effectiveInputPrice(model, cacheHitRate)
   if (expectedOutputTokens == null || priceIn === null ||
       !Number.isFinite(model.priceOut) || model.priceOut < 0) return null
   const cost = (inputTokens * priceIn + expectedOutputTokens * model.priceOut) / 1_000_000
@@ -138,7 +160,7 @@ function estimatedCost(model, { inputTokens, expectedOutputTokens, cacheHitRate 
 
 function effectiveBlendedPrice(model, profile) {
   const req = profile.requirements ?? {}
-  const priceIn = effectiveInputPrice(model, req.cacheHitRate ?? 0, { strict: true })
+  const priceIn = effectiveInputPrice(model, req.cacheHitRate ?? 0)
   if (priceIn === null || !Number.isFinite(model.priceOut) || model.priceOut < 0) return null
   const effort = profile.effort?.value ?? 'high'
   const thinkingMult = model.thinking === 'always' || (model.thinking && effort !== 'low')
@@ -192,19 +214,58 @@ function checkModel(model, requirements, cost) {
   const missingTools = requirements.tools.filter(tool => !Array.isArray(model.tools) || !model.tools.includes(tool))
   if (missingTools.length) reasons.push(`未声明工具能力：${missingTools.join('、')}`)
   if (requirements.maxEstimatedUsd !== null) {
+    const budget = requirements.maxEstimatedUsd
     if (cost === null) {
-      reasons.push(requirements.expectedOutputTokens === null ? '缺少预计输出 token，无法验证预算' : '缺少有效报价，无法验证预算')
-    } else if (cost > requirements.maxEstimatedUsd) {
-      reasons.push(`预计费用 $ ${cost} 超出预算 $ ${requirements.maxEstimatedUsd}`)
+      const missing = requirements.budgetMissingFields ?? []
+      reasons.push(missing.length ? `缺少 ${missing.join('、')}，无法验证预算`
+        : requirements.expectedOutputTokens === null ? '缺少预计输出 token，无法验证预算' : '缺少有效报价，无法验证预算')
+    } else if (cost - budget > Math.max(cost, budget) * (4 * Number.EPSILON)) {
+      reasons.push(`预计费用 $ ${cost} 超出预算 $ ${budget}`)
     }
   }
   return reasons
 }
 
+function validateModels(models) {
+  if (!Array.isArray(models)) throw new TypeError('models must be an array')
+  const ids = new Set()
+  for (const [index, model] of models.entries()) {
+    if (!isObject(model) || typeof model.id !== 'string' || !model.id.trim() || ids.has(model.id)) {
+      throw new TypeError(`Invalid or duplicate models[${index}].id`)
+    }
+    ids.add(model.id)
+    if (!TIER_LEVEL.has(model.tier)) throw new TypeError(`Invalid models[${index}].tier`)
+    for (const key of ['priceIn', 'priceInCached', 'priceOut', 'speedTps', 'contextK']) {
+      if (model[key] != null && (!Number.isFinite(model[key]) || model[key] < 0)) {
+        throw new TypeError(`Invalid models[${index}].${key}`)
+      }
+    }
+    if (model.caps != null && (!isObject(model.caps) ||
+        Object.values(model.caps).some(value => !Number.isFinite(value) || value < 0 || value > 10))) {
+      throw new TypeError(`Invalid models[${index}].caps`)
+    }
+    if (model.modalities != null && (!isObject(model.modalities) ||
+        Object.values(model.modalities).some(value => typeof value !== 'boolean'))) {
+      throw new TypeError(`Invalid models[${index}].modalities`)
+    }
+    if (model.tools != null && (!Array.isArray(model.tools) || model.tools.some(tool => typeof tool !== 'string'))) {
+      throw new TypeError(`Invalid models[${index}].tools`)
+    }
+    if (model.deprecated != null && typeof model.deprecated !== 'boolean') {
+      throw new TypeError(`Invalid models[${index}].deprecated`)
+    }
+  }
+}
+
 export function rank(profile, models, preset = 'balanced', { calibration = null } = {}) {
+  validatePreset(preset)
+  validateModels(models)
+  return rankModels(profile, models, preset, calibration)
+}
+
+function rankModels(profile, models, preset, calibration) {
   const need = blendedTaskWeights(profile)
-  const weights = Object.hasOwn(PRESET_WEIGHTS, preset) ? PRESET_WEIGHTS[preset] : PRESET_WEIGHTS.balanced
-  const w = profile.effort.value === 'max' ? PRESET_WEIGHTS.quality : weights
+  const w = PRESET_WEIGHTS[profile.effort.value === 'max' ? 'quality' : preset]
   const complexityBoost = profile.complexity.value / 100
   const requirements = profile.requirements ?? {
     modalities: profile.modality && profile.modality !== 'none' ? [profile.modality] : [],
@@ -269,8 +330,10 @@ export function rank(profile, models, preset = 'balanced', { calibration = null 
 
     contributions.sort((a, b) => b.v - a.v)
     const reasons = contributions.slice(0, 2).filter(c => c.v > 0.5).map(c => `${c.dim} ${c.cap.toFixed(1)}`)
-    if (m.thinking === 'effort' || m.thinking === 'budget') reasons.push(`支持按推荐档 ${profile.effort.value} 调节思考`)
-    if ((m.thinking === 'binary' || m.thinking === 'budget') && profile.effort.value === 'low') reasons.push('简单任务可降低或关闭思考')
+    const apiParams = apiParamsFor(m, profile.effort.value)
+    const adjustable = Object.keys(apiParams).length > 0
+    if (adjustable && (m.thinking === 'effort' || m.thinking === 'budget')) reasons.push(`支持按推荐档 ${profile.effort.value} 调节思考`)
+    if (adjustable && (m.thinking === 'binary' || m.thinking === 'budget') && profile.effort.value === 'low') reasons.push('简单任务可降低或关闭思考')
     if (cal.calibrated) reasons.push(`经验贝叶斯校准：历史成功率 ${(cal.successProbability.value * 100).toFixed(1)}%（n=${cal.successProbability.samples}）`)
     const risks = []
     if (m.thinking === 'always' && profile.effort.value === 'low') risks.push('始终思考，简单任务也可能产生推理 token')
@@ -289,7 +352,7 @@ export function rank(profile, models, preset = 'balanced', { calibration = null 
       quality: Math.round(quality), costScore: Math.round(costScore), speedScore: Math.round(speedScore),
       penalties,
       estimatedCostUsd: { value: cost, kind: cost === null ? 'missing' : 'estimated' },
-      thinking: m.thinking, apiParams: apiParamsFor(m, profile.effort.value),
+      thinking: m.thinking, apiParams,
       reasons, risks, note: m.note,
     }
   })
@@ -303,7 +366,12 @@ function selected(candidate, effort) {
 function applyHold(p, candidates, before) {
   const action = p.hold ? (p.holdMode ?? 'raise_tier_and_effort') : 'none'
   const preferredTier = action === 'raise_tier_and_effort' ? (p.stakes === 'high' ? 'flagship' : 'pro') : null
-  const preferred = preferredTier === null ? [] : candidates.filter(m => TIER_LEVEL.get(m.tier) >= TIER_LEVEL.get(preferredTier))
+  let preferred = []
+  if (action === 'raise_effort_only' && before) {
+    preferred = candidates.filter(model => model.id === before.model)
+  } else if (preferredTier !== null) {
+    preferred = candidates.filter(model => TIER_LEVEL.get(model.tier) >= TIER_LEVEL.get(preferredTier))
+  }
   const ranking = preferred.length && preferred[0] !== candidates[0]
     ? [...preferred, ...candidates.filter(candidate => !preferred.includes(candidate))]
     : candidates
@@ -328,11 +396,12 @@ function applyHold(p, candidates, before) {
 }
 
 export function modelsFor(profile = 'kimi') {
-  if (profile === 'all') return Object.values(MODEL_PROFILES).flat()
+  validateProfile(profile)
+  if (profile === 'all') return structuredClone(Object.values(MODEL_PROFILES).flat())
   if (Object.hasOwn(CATALOG_REGIONS, profile)) {
-    return CATALOG_REGIONS[profile].flatMap(name => MODEL_PROFILES[name] ?? [])
+    return structuredClone(CATALOG_REGIONS[profile].flatMap(name => MODEL_PROFILES[name] ?? []))
   }
-  return Object.hasOwn(MODEL_PROFILES, profile) ? MODEL_PROFILES[profile] : MODEL_PROFILES.kimi
+  return structuredClone(MODEL_PROFILES[profile])
 }
 
 function resolveCalibration(calibration, calibrationLogPath, minCalibrationSamples) {
@@ -341,10 +410,13 @@ function resolveCalibration(calibration, calibrationLogPath, minCalibrationSampl
   try {
     const log = readFeedbackLog(feedbackLogPath(calibrationLogPath))
     if (log.missing) return null
-    return buildCalibration(log, { minSamples: minCalibrationSamples ?? DEFAULT_MIN_SAMPLES })
+    return buildCalibration(log, {
+      minSamples: minCalibrationSamples ?? DEFAULT_MIN_SAMPLES,
+      policyVersion: POLICY_VERSION,
+      matchedOnly: true,
+    })
   } catch {
-    // Fail-open: unreadable calibration log falls back to heuristic ranking
-    return null
+    return { unavailable: true }
   }
 }
 
@@ -358,16 +430,18 @@ export function decide(prompt, {
   minCalibrationSamples,
 } = {}) {
   const p = analyze(prompt, context)
+  validatePreset(preset)
+  if (models != null) validateProfile(profile, models)
   const modelList = models ?? modelsFor(profile)
-  if (!Array.isArray(modelList)) throw new TypeError('models must be an array')
+  validateModels(modelList)
   const cal = resolveCalibration(calibration, calibrationLogPath, minCalibrationSamples)
-  const ranked = rank(p, modelList, preset, { calibration: cal })
-  const before = p.effort.beforeHold === p.effort.value ? ranked.ranking[0] : rank({
+  const ranked = rankModels(p, modelList, preset, cal)
+  const before = p.effort.beforeHold === p.effort.value ? ranked.ranking[0] : rankModels({
     ...p, effort: { ...p.effort, value: p.effort.beforeHold },
-  }, modelList, preset, { calibration: cal }).ranking[0]
+  }, modelList, preset, cal).ranking[0]
   const { ranking, gate } = applyHold(p, ranked.ranking, selected(before, p.effort.beforeHold))
   const top = ranking[0]
-  const incomplete = p.requirements.maxEstimatedUsd !== null && p.requirements.expectedOutputTokens === null
+  const missingFields = p.requirements.budgetMissingFields
   return {
     profile: p,
     preset,
@@ -385,9 +459,10 @@ export function decide(prompt, {
       effort: p.effort.value,
       apiParams: top.apiParams,
       thinkingNote: top.thinking === 'always' ? '该模型始终思考，档位不可调'
-        : top.thinking === 'binary' ? '思考为开关式，按 apiParams 设置'
-          : top.thinking === 'budget' ? '思考按 token 预算分档，按 apiParams 设置'
-            : '按 apiParams 设置思考档位',
+        : Object.keys(top.apiParams).length === 0 ? '使用端点默认思考设置'
+          : top.thinking === 'binary' ? '思考为开关式，按 apiParams 设置'
+            : top.thinking === 'budget' ? '思考按 token 预算分档，按 apiParams 设置'
+              : '按 apiParams 设置思考档位',
       successProbability: top.successProbability,
     } : null,
     ranking,
@@ -398,7 +473,8 @@ export function decide(prompt, {
       holdReasons: p.holdReasons,
       rule: '先检查硬约束，HOLD 按影响与清晰度区分“仅提思考档”或“提模型+思考档”，记录实际变化。',
       gate,
-      constraints: { status: incomplete ? 'incomplete' : top ? 'satisfied' : 'no_eligible_models' },
+      constraints: missingFields.length ? { status: 'incomplete', missingFields }
+        : { status: top ? 'satisfied' : 'no_eligible_models' },
     },
   }
 }
@@ -430,6 +506,7 @@ export function explainRoute(prompt, options = {}) {
       successProbability: report.recommendation.successProbability,
     } : null,
     holdGate: report.policy.gate,
+    constraints: report.policy.constraints,
     candidates: report.ranking.map((item, idx) => ({
       rank: idx + 1,
       id: item.id,
@@ -472,7 +549,7 @@ function formatReport(r) {
     lines.push('', `★ 首选：${rec.modelName}（${scoreLabel} ${rec.score}）`)
     if (rec.successProbability?.status === 'calibrated') {
       const sp = rec.successProbability
-      lines.push(`  预估成功率：${(sp.value * 100).toFixed(1)}%（95% 区间 ${(sp.lower95 * 100).toFixed(1)}%–${(sp.upper95 * 100).toFixed(1)}%，n=${sp.samples}）`)
+      lines.push(`  历史观测后验成功率：${(sp.value * 100).toFixed(1)}%（正态近似 95% 区间 ${(sp.lower95 * 100).toFixed(1)}%–${(sp.upper95 * 100).toFixed(1)}%，n=${sp.samples}）`)
     }
     lines.push(`  调用参数：${JSON.stringify(rec.apiParams)}  ${rec.thinkingNote}`, '', '候选排行：')
     for (const [i, m] of r.ranking.entries()) {
@@ -529,6 +606,9 @@ function readJsonFile(path, name) {
 export function readConfig(path) {
   const config = path ? readJsonFile(path, '--config') : {}
   if (!isObject(config)) throw new TypeError('--config must contain a JSON object')
+  if (config.models != null) validateModels(config.models)
+  if (config.profile !== undefined) validateProfile(config.profile, config.models)
+  if (config.preset !== undefined) validatePreset(config.preset)
   return config
 }
 
@@ -596,8 +676,10 @@ async function main() {
     const profile = args.profile ?? config.profile ?? 'kimi'
     const preset = args.preset ?? config.preset ?? 'balanced'
     const models = config.models ?? null
+    validateProfile(profile, models)
+    validatePreset(preset)
     if (cmd === 'models') {
-      const list = models ?? (availableProfiles().includes(profile) ? modelsFor(profile) : [])
+      const list = models ?? modelsFor(profile)
       return writeExit(JSON.stringify(list, null, 2))
     }
     if (cmd === 'policy') {

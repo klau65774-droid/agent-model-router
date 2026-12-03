@@ -2,13 +2,20 @@ import { readFileSync } from 'node:fs'
 import { decide, modelsFor } from '../router.mjs'
 import { BASE_COMMIT, BASE_SOURCE_SHA256, caseInput, EFFORTS, loadCases, prediction, TIERS } from './fixtures.mjs'
 
-function passesHardConstraints(model, hard = {}) {
-  const { budget } = hard
-  return Boolean(model) &&
-    (hard.modalities ?? []).every(modality => model.modalities?.[modality] === true) &&
-    (hard.tools ?? []).every(tool => Array.isArray(model.tools) && model.tools.includes(tool)) &&
-    model.contextK * 1000 >= (hard.minContextTokens ?? 0) &&
-    (!budget || (budget.inputTokens * model.priceIn + budget.outputTokens * model.priceOut) / 1_000_000 <= budget.maxEstimatedUsd)
+export function passesHardConstraints(model, hard = {}) {
+  const { budget, minContextTokens = 0 } = hard
+  if (!model || model.deprecated === true) return false
+  if (!(hard.modalities ?? []).every(modality => model.modalities?.[modality] === true)) return false
+  if (!(hard.tools ?? []).every(tool => Array.isArray(model.tools) && model.tools.includes(tool))) return false
+  if (minContextTokens > 0 && (!Number.isFinite(model.contextK) || model.contextK * 1000 < minContextTokens)) return false
+  if (!budget) return true
+  if (![model.priceIn, model.priceOut].every(price => Number.isFinite(price) && price >= 0)) return false
+  const rate = budget.cacheHitRate ?? 0
+  const cached = Number.isFinite(model.priceInCached) && model.priceInCached >= 0 ? model.priceInCached : model.priceIn
+  const cost = (budget.inputTokens * (model.priceIn * (1 - rate) + cached * rate) +
+    budget.outputTokens * model.priceOut) / 1_000_000
+  return Number.isFinite(cost) && cost - budget.maxEstimatedUsd <=
+    Math.max(cost, budget.maxEstimatedUsd) * (4 * Number.EPSILON)
 }
 
 function outsideBand(value, acceptable, scale) {
@@ -62,10 +69,9 @@ export function replay({ split, check = false } = {}) {
     const old = grade(baseline.predictions.get(row.id), row.label, options.models ?? baseline.catalogs[options.profile])
     const current = grade(prediction(report), row.label, models)
     if (check && row.split === 'holdout') {
-      if ((!old.violation && current.violation) || current.missed) regressions.push(`${row.id}: hard constraint or feasible recommendation regression`)
+      if (current.violation || current.missed) regressions.push(`${row.id}: hard constraint violation or missed recommendation`)
       if (row.label.critical && (
         (old.typeCorrect && !current.typeCorrect) ||
-        (!old.violation && current.violation) ||
         (old.comparable && !old.under && current.under) ||
         (old.comparable && !old.over && current.over)
       )) regressions.push(`${row.id}: critical task regression`)

@@ -44,7 +44,7 @@ node router.mjs feedback feedback-request.json
 node eval/replay.mjs --check --feedback ~/.agent-model-router/feedback.jsonl
 ```
 
-- `actualModel` 是实际执行使用的模型 ID。在记录执行结果或执行指标时必填。
+- `actualModel` 是实际执行使用的目录模型 ID。在记录执行结果或执行指标时必填。宿主用 `apiModel` 向端点发请求，并将实际运行的模型别名解析为与 `recommendation.model` 相同口径的目录 ID。
 - `outcome.status` 支持 `success`、`failure` 和 `unknown`。前两项必须包含成功判据和来源。`criterion.source` 支持 `test`、`validator`、`human_review` 和 `user_confirmation`。填写可复核的简短判据，或填写判据的内部编号。
 - 每个指标均带来源。使用 `measured` 表示直接观察到的值，`estimated` 表示估算，`missing` 对应 `null`。省略的指标按缺失记录。token 数和重试次数为非负整数。延时用毫秒，费用用 USD。若实际执行发生重试，提交整次运行的耗时、用量和费用，并填写重试次数。
 - 仅记录采纳偏好时，提交 `routeId` 和布尔值 `adopted` 即可。偏好单独汇总。用 `user_confirmation` 判定成功时，记录用户明确确认满足的判据。
@@ -62,6 +62,6 @@ node eval/replay.mjs --check --feedback ~/.agent-model-router/feedback.jsonl
 
 仓库忽略常用的本地配置、反馈请求和执行报告文件名。使用 `--log` 或 `--out` 指定其他文件名时，可以把它们放在仓库目录之外。
 
-反馈会追加到已有路由。离线统计按同一 `routeId` 的最新完整执行记录计算一次，偏好可以单独追加或更新。记录重复提交时，仍只统计一次。日志读取时会跳过无效记录，并单独报告解析失败及未关联条数。这个版本面向本地、小规模日志，读取与关联按文件扫描。
+反馈会追加到已有路由。离线统计按事件时间聚合同一 `routeId` 的最新完整执行和最新偏好，各自更新。`readFeedbackLog` 的 `since` 筛选路由开始时间，`until` 同时限制路由和反馈的可见时间，包含截止时刻。相同时间戳沿用日志扫描顺序。日志读取时会跳过无效记录，并单独报告解析失败及未关联条数。
 
-实测汇总要求普通路由建议与实际使用模型一致。有带判据的成功或失败才进入成功率分母，成本和延时只统计实测值。可传入包含不同策略版本的同一 JSONL 日志。影子和纯偏好事件用于离线分析。启发式分数和任务执行概率均不会被日志自动更新。
+实测汇总要求普通路由建议与实际使用模型一致。有带判据的成功或失败才进入成功率分母，成本和延时只统计实测值。可传入包含不同策略版本的同一 JSONL 日志。影子和纯偏好事件用于离线分析。通过 `--calibrate` 或 MCP 的 `calibrate: true` 启用日志校准后，只使用当前策略、实际模型与推荐 ID 一致的已知执行结果。概率字段是该历史样本的后验估计，区间使用正态近似。样本不足时回退到启发式评分。

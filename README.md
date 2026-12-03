@@ -152,7 +152,11 @@ args = ["<path-to-repo>/agent-model-router/mcp-server.mjs"]
 | `requiredTools` | 要求模型目录中的 `tools` 列表声明全部工具。 |
 | `inputTokens`、`expectedOutputTokens`、`cacheHitRate` | 窗口要求以输入输出之和计算；`cacheHitRate`（`0–1`）用于折算提示词缓存命中后的输入成本。 |
 | `failureImpact` | `low`、`medium` 或 `high`，与任务复杂度独立。 |
-| `budget.maxEstimatedUsd` | 对估算费用设上限；使用预算时须填写 `expectedOutputTokens`。 |
+| `budget.maxEstimatedUsd` | 对估算费用设上限。设定预算时须填写 `expectedOutputTokens`，包含可计费的推理 token。对于未计量的全文材料、文档或媒体附件，还须提供包含材料的 `inputTokens`。 |
+
+费用和预算上限等额时，候选仍可通过预算检查。缺少预算必需字段时，`policy.constraints.status` 为 `incomplete`，`missingFields` 列出待补字段。`explain` 和 MCP `explain_route` 将同一结果放在 `constraints`。
+
+CLI、Hook 与 MCP 可使用 `--config` 加载 JSON 对象，含 UTF-8 BOM 的文件也可读取。`profile` 选择内置目录，`preset` 选择 `quality`、`balanced`、`budget` 或 `speed`。内置目录名或偏好拼写错误会报配置错误。提供 `models` 数组时，它将作为候选目录，`profile` 可作为自定义标签。Hook 继续在异常时返回空对象。
 
 ## 输出契约（`rules-v3.2.0`）
 
