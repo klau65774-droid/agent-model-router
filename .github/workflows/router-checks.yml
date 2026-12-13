@@ -27,10 +27,15 @@ jobs:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
       - run: npm test
+      - run: node eval/evaluate.mjs
       - run: node eval/replay.mjs --check
+      - run: node eval/replay.mjs --check --compare-vnext
+      - run: node eval/evolve.mjs --dry-run
       - run: node eval/capture-baseline.mjs --out baseline-rebuilt.json
+      - run: node eval/capture-baseline.mjs --mode shadow --out baseline-shadow.json
       - name: Compare regenerated baseline
         run: >-
           node -e 'const fs = require("node:fs");
           const load = path => JSON.parse(fs.readFileSync(path, "utf8"));
-          require("node:assert/strict").deepEqual(load("baseline-rebuilt.json"), load("eval/baseline.json"));'
+          require("node:assert/strict").deepEqual(load("baseline-rebuilt.json"), load("eval/baseline.json"));
+          require("node:assert/strict").deepEqual(load("baseline-shadow.json"), load("eval/baseline.json"));'

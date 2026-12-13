@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # agent-model-router 一键安装（Linux / macOS / Windows Git Bash）
-# 注册 MCP 到 Kimi Code 与 Claude Code，并安装 Claude Code 技能
+# 零上下文侵入模式：不安装任何 Skill，不向对话注入额外提示词；
+# 自动扫描本机已安装的 15 款主流 AI 客户端（含 Codex CLI、Google Antigravity），按原生格式无损合并 MCP 配置（自动 .bak 备份）。
 set -e
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -10,29 +11,11 @@ NODE_MAJOR=$(node -p "process.versions.node.split('.')[0]")
 [ "$NODE_MAJOR" -ge 18 ] || { echo "✗ Node 版本过低（需要 ≥ 18，当前 $(node -v)）"; exit 1; }
 echo "✓ Node $(node -v)"
 
-echo "==> 注册到 Kimi Code（~/.kimi-code/mcp.json）"
-node "$DIR/scripts/register-mcp.mjs" "$HOME/.kimi-code/mcp.json" "$DIR"
-
-echo "==> 注册到 Claude Code"
-SERVER="$(node -p "require('node:path').resolve(process.argv[1], 'mcp-server.mjs')" "$DIR")"
-if command -v claude >/dev/null 2>&1; then
-  claude mcp add agent-model-router -- node "$SERVER"
-  echo "✓ Claude Code MCP 已注册"
-else
-  echo "- 未检测到 claude CLI，跳过（装好后可手动执行：claude mcp add agent-model-router -- node \"$SERVER\"）"
-fi
-
-echo "==> 安装 Claude Code 技能"
-if [ -d "$HOME/.claude" ]; then
-  mkdir -p "$HOME/.claude/skills/model-router"
-  cp "$DIR/skills/model-router/SKILL.md" "$HOME/.claude/skills/model-router/SKILL.md"
-  echo "✓ 技能已安装到 ~/.claude/skills/model-router"
-else
-  echo "- 未检测到 ~/.claude 目录，跳过技能安装"
-fi
+echo "==> 扫描并自动接入已安装的 AI 客户端 MCP（零 Skill 注入）"
+node "$DIR/scripts/register-mcp.mjs" --auto --router-dir "$DIR"
 
 echo
-echo "完成 ✅ 验证方式："
-echo "  Kimi Code  ：/reload 然后 /mcp（看到 agent-model-router 绿色 connected）"
-echo "  Claude Code：claude mcp list"
-echo "  任意终端   ：node \"$DIR/router.mjs\" decide \"帮我写个快速排序\""
+echo "完成 ✅ 常用命令："
+echo "  查看客户端状态  ：node router.mjs clients"
+echo "  Codex 零上下文硬锁：node router.mjs lock-client codex --model gpt-5.4 --effort high"
+echo "  启动本地强锁代理 ：node router.mjs lock-proxy --upstream https://api.openai.com --model gpt-5.4 --effort high --port 8787"

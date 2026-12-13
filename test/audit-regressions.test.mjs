@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { runProcess } from '../test-support/exec.mjs'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -29,12 +29,10 @@ function fixtureDir(t) {
 }
 
 function runNode(args, { input = '', log } = {}) {
-  const result = spawnSync(process.execPath, args, {
-    cwd, input, encoding: 'utf8', timeout: 8_000,
+  return runProcess(process.execPath, args, {
+    cwd, input, timeout: 8_000,
     env: log ? { ...process.env, AMR_FEEDBACK_LOG: log } : process.env,
   })
-  assert.ifError(result.error)
-  return result
 }
 
 function jsonOutput(result) {
@@ -54,8 +52,8 @@ function jsonl(...rows) {
   return rows.map(row => JSON.stringify(row)).join('\n') + '\n'
 }
 
-function mcp(frames, { config, log } = {}) {
-  const result = runNode(['mcp-server.mjs', ...(config ? ['--config', config] : [])], {
+async function mcp(frames, { config, log } = {}) {
+  const result = await runNode(['mcp-server.mjs', ...(config ? ['--config', config] : [])], {
     input: frames.join('\n') + '\n', log,
   })
   assert.equal(result.status, 0, result.stderr)
@@ -185,7 +183,7 @@ test('catalog validation rejects values that break ranking and isolates built-in
   assert.deepEqual(fresh.caps, caps)
 })
 
-test('CLI and MCP reject the same invalid static selections and config shapes', t => {
+test('CLI and MCP reject the same invalid static selections and config shapes', async t => {
   const config = join(fixtureDir(t), 'router config.json')
   for (const [invalid, message] of [
     [[], /JSON object/], [{ profile: 'claud' }, /profile/], [{ preset: 'cheap' }, /preset/],
@@ -193,15 +191,15 @@ test('CLI and MCP reject the same invalid static selections and config shapes', 
   ]) {
     writeFileSync(config, JSON.stringify(invalid))
     for (const args of [['router.mjs', 'models'], ['mcp-server.mjs']]) {
-      const result = runNode([...args, '--config', config])
+      const result = await runNode([...args, '--config', config])
       assert.equal(result.status, 1)
       assert.equal(result.stdout, '')
       assert.match(result.stderr, message)
     }
   }
-  const invalidProfile = runNode(['router.mjs', 'models', '--profile', 'claud'])
-  const invalidPreset = runNode(['router.mjs', 'decide', heading, '--preset', 'cheap'])
-  const [mcpProfile, mcpPreset] = mcp([
+  const invalidProfile = await runNode(['router.mjs', 'models', '--profile', 'claud'])
+  const invalidPreset = await runNode(['router.mjs', 'decide', heading, '--preset', 'cheap'])
+  const [mcpProfile, mcpPreset] = await mcp([
     JSON.stringify(call(1, 'list_models', { profile: 'claud' })),
     JSON.stringify(call(2, 'route_prompt', { prompt: heading, preset: 'cheap' })),
   ])
@@ -212,7 +210,7 @@ test('CLI and MCP reject the same invalid static selections and config shapes', 
   }
 })
 
-test('CLI and MCP share custom catalogs, tool declarations and budget status', t => {
+test('CLI and MCP share custom catalogs, tool declarations and budget status', async t => {
   const dir = fixtureDir(t)
   const config = join(dir, 'router config.json')
   const contextFile = join(dir, 'task.json')
@@ -221,13 +219,13 @@ test('CLI and MCP share custom catalogs, tool declarations and budget status', t
   const context = { requiredTools: ['filesystem'], expectedOutputTokens: 10, budget: { maxEstimatedUsd: 0.01 } }
   writeFileSync(config, '\ufeff' + JSON.stringify({ profile: 'office', preset: 'budget', models }))
   writeFileSync(contextFile, '\ufeff' + JSON.stringify(context))
-  const cli = jsonOutput(runNode(['router.mjs', 'decide', '--config', config, '--context', contextFile, '--json'], { input: prompt }))
-  const cliExplain = jsonOutput(runNode(['router.mjs', 'explain', '--config', config, '--context', contextFile, prompt]))
-  const [report, explain, list] = mcp([
+  const cli = jsonOutput(await runNode(['router.mjs', 'decide', '--config', config, '--context', contextFile, '--json'], { input: prompt }))
+  const cliExplain = jsonOutput(await runNode(['router.mjs', 'explain', '--config', config, '--context', contextFile, prompt]))
+  const [report, explain, list] = (await mcp([
     JSON.stringify(call(1, 'route_prompt', { prompt, context, profile: 'office' })),
     JSON.stringify(call(2, 'explain_route', { prompt, context })),
     JSON.stringify(call(3, 'list_models', { profile: 'office' })),
-  ], { config }).map(toolResult)
+  ], { config })).map(toolResult)
   assert.deepEqual(report, cli)
   assert.deepEqual(explain, cliExplain)
   assert.deepEqual(explain.constraints, { status: 'incomplete', missingFields: ['context.inputTokens'] })
@@ -355,9 +353,9 @@ test('replay hard constraints account for deprecation, cache pricing and equal b
   assert.equal(passesHardConstraints(candidate, { ...hard, budget: { ...budget, maxEstimatedUsd: 0.088999 } }), false)
 })
 
-test('MCP ignores notifications and recovers from parse and request errors', t => {
+test('MCP ignores notifications and recovers from parse and request errors', async t => {
   const log = join(fixtureDir(t), 'feedback.jsonl')
-  const frames = mcp([
+  const frames = await mcp([
     JSON.stringify(request(undefined, 'ping')),
     JSON.stringify(call(undefined, 'route_prompt', { prompt: heading, record: true })),
     '{bad', '[]', JSON.stringify(request(null, 'ping')),
@@ -372,12 +370,12 @@ test('MCP ignores notifications and recovers from parse and request errors', t =
   assert.equal(existsSync(log), false)
 })
 
-test('MCP registration preserves invalid array configs and merges an existing BOM config', t => {
+test('MCP registration preserves invalid array configs and merges an existing BOM config', async t => {
   const config = join(fixtureDir(t), 'mcp config.json')
   const register = () => runNode(['scripts/register-mcp.mjs', config, cwd])
   for (const invalid of ['[]', '{"mcpServers":[]}']) {
     writeFileSync(config, invalid)
-    const result = register()
+    const result = await register()
     assert.equal(result.status, 1)
     assert.equal(result.stdout, '')
     assert.equal(readFileSync(config, 'utf8'), invalid)
@@ -385,7 +383,7 @@ test('MCP registration preserves invalid array configs and merges an existing BO
   const existing = { mcpServers: { fixture: { command: 'example' } }, keep: true }
   const original = '\ufeff' + JSON.stringify(existing)
   writeFileSync(config, original)
-  const result = register()
+  const result = await register()
   assert.equal(result.status, 0, result.stderr)
   const saved = JSON.parse(readFileSync(config, 'utf8'))
   assert.deepEqual(saved.mcpServers.fixture, existing.mcpServers.fixture)
@@ -395,44 +393,57 @@ test('MCP registration preserves invalid array configs and merges an existing BO
   assert.equal(existsSync(config + '.corrupt.bak'), false)
 })
 
-test('installer propagates registration failures and retains adjacent skill files', t => {
+test('installer propagates registration failures and leaves skills untouched', async t => {
   const profile = fixtureDir(t)
   const config = join(profile, '.kimi-code', 'mcp.json')
   const skill = join(profile, '.claude', 'skills', 'model-router')
+  const adjacent = join(skill, 'keep.txt')
+  const skillFile = join(skill, 'SKILL.md')
   mkdirSync(join(profile, '.kimi-code'))
   mkdirSync(skill, { recursive: true })
-  writeFileSync(join(skill, 'keep.txt'), 'local file')
+  writeFileSync(adjacent, 'local file')
   const windows = process.platform === 'win32'
   const [shell, args] = windows ? ['powershell.exe', [
-    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
-    'function claude { $global:LASTEXITCODE = [int]$env:AMR_TEST_CLAUDE_EXIT }; & ./install.ps1; exit $LASTEXITCODE',
-  ]] : ['bash', ['--noprofile', '--norc', '-c', 'claude() { return "$AMR_TEST_CLAUDE_EXIT"; }; export -f claude; exec bash ./install.sh']]
-  function install(claudeExit) {
-    const run = spawnSync(shell, args, {
-      cwd, encoding: 'utf8', timeout: 15_000,
-      env: { ...process.env, [windows ? 'USERPROFILE' : 'HOME']: profile, AMR_TEST_CLAUDE_EXIT: String(claudeExit) },
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', './install.ps1',
+  ]] : ['bash', ['--noprofile', '--norc', './install.sh']]
+  function install() {
+    return runProcess(shell, args, {
+      cwd, timeout: 15_000,
+      env: {
+        ...process.env, HOME: profile, USERPROFILE: profile, APPDATA: join(profile, 'roaming'),
+        LOCALAPPDATA: join(profile, 'local'), XDG_CONFIG_HOME: join(profile, '.config'),
+      },
     })
-    assert.ifError(run.error)
-    return run
   }
   const invalid = '{"mcpServers":[]}'
   writeFileSync(config, invalid)
-  assert.equal(install(0).status, 1)
+  assert.equal((await install()).status, 1)
   assert.equal(readFileSync(config, 'utf8'), invalid)
-  writeFileSync(config, '\ufeff{"mcpServers":{}}')
-  assert.equal(install(7).status, 7)
-  assert.equal(existsSync(join(skill, 'SKILL.md')), false)
-  const installed = install(0)
+  assert.equal(existsSync(skillFile), false)
+
+  const original = '\ufeff{"mcpServers":{"other":{"command":"local-tool"}}}'
+  writeFileSync(config, original)
+  const installed = await install()
   assert.equal(installed.status, 0, installed.stderr)
-  assert.equal(readFileSync(join(skill, 'keep.txt'), 'utf8'), 'local file')
-  assert.deepEqual(readFileSync(join(skill, 'SKILL.md')), readFileSync(join(cwd, 'skills/model-router/SKILL.md')))
+  assert.equal(readFileSync(config + '.bak', 'utf8'), original)
+  const servers = JSON.parse(readFileSync(config, 'utf8')).mcpServers
+  assert.equal(servers.other.command, 'local-tool')
+  assert.equal(servers['agent-model-router'].command, 'node')
+  assert.equal(readFileSync(adjacent, 'utf8'), 'local file')
+  assert.equal(existsSync(skillFile), false)
+
+  writeFileSync(skillFile, 'existing user skill')
+  const repeated = await install()
+  assert.equal(repeated.status, 0, repeated.stderr)
+  assert.equal(readFileSync(adjacent, 'utf8'), 'local file')
+  assert.equal(readFileSync(skillFile, 'utf8'), 'existing user skill')
 })
 
-test('CLI accepts option-like prompt text through stdin and after the argument separator', () => {
+test('CLI accepts option-like prompt text through stdin and after the argument separator', async () => {
   const prompt = '--format is the heading to translate.'
   const args = ['router.mjs', 'decide', '--json']
-  const piped = jsonOutput(runNode(args, { input: '\ufeff' + prompt }))
-  const positional = jsonOutput(runNode([...args, '--', prompt]))
+  const piped = jsonOutput(await runNode(args, { input: '\ufeff' + prompt }))
+  const positional = jsonOutput(await runNode([...args, '--', prompt]))
   assert.deepEqual(piped, positional)
   assert.ok(piped.recommendation)
 })

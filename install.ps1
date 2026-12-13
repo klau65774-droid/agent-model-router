@@ -1,5 +1,6 @@
 # agent-model-router 一键安装（Windows PowerShell）
-# 注册 MCP 到 Kimi Code 与 Claude Code，并安装 Claude Code 技能
+# 零上下文侵入模式：不安装任何 Skill，不向对话注入额外提示词；
+# 自动扫描本机已安装的 15 款主流 AI 客户端（含 Codex CLI、Google Antigravity），按原生格式无损合并 MCP 配置（自动 .bak 备份）。
 $ErrorActionPreference = 'Stop'
 $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
@@ -15,31 +16,12 @@ try {
   exit 1
 }
 
-Write-Host "==> 注册到 Kimi Code（`$env:USERPROFILE\.kimi-code\mcp.json）"
-node "$Dir\scripts\register-mcp.mjs" "$env:USERPROFILE\.kimi-code\mcp.json" "$Dir"
+Write-Host "==> 扫描并自动接入已安装的 AI 客户端 MCP（零 Skill 注入）"
+node "$Dir\scripts\register-mcp.mjs" --auto --router-dir "$Dir"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "==> 注册到 Claude Code"
-if (Get-Command claude -ErrorAction SilentlyContinue) {
-  claude mcp add agent-model-router -- node "$Dir\mcp-server.mjs"
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  Write-Host "✓ Claude Code MCP 已注册"
-} else {
-  Write-Host "- 未检测到 claude CLI，跳过（装好后可手动执行：claude mcp add agent-model-router -- node `"$Dir\mcp-server.mjs`"）"
-}
-
-Write-Host "==> 安装 Claude Code 技能"
-if (Test-Path "$env:USERPROFILE\.claude") {
-  $skillDst = "$env:USERPROFILE\.claude\skills\model-router"
-  New-Item -ItemType Directory -Force $skillDst | Out-Null
-  Copy-Item -LiteralPath "$Dir\skills\model-router\SKILL.md" -Destination $skillDst -Force
-  Write-Host "✓ 技能已安装到 $skillDst"
-} else {
-  Write-Host "- 未检测到 ~/.claude 目录，跳过技能安装"
-}
-
 Write-Host ""
-Write-Host "完成 ✅ 验证方式："
-Write-Host "  Kimi Code  ：/reload 然后 /mcp（看到 agent-model-router 绿色 connected）"
-Write-Host "  Claude Code：claude mcp list"
-Write-Host "  任意终端   ：node `"$Dir\router.mjs`" decide `"帮我写个快速排序`""
+Write-Host "完成 ✅ 常用命令："
+Write-Host "  查看客户端状态  ：node router.mjs clients"
+Write-Host "  Codex 零上下文硬锁：node router.mjs lock-client codex --model gpt-5.4 --effort high"
+Write-Host "  启动本地强锁代理 ：node router.mjs lock-proxy --upstream https://api.openai.com --model gpt-5.4 --effort high --port 8787"

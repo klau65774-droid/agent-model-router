@@ -1,6 +1,6 @@
 ---
 name: model-router
-description: 在开始非平凡任务前，调用 agent-model-router 分析任务画像并推荐最优模型与思考强度（Kimi K3/K2.8/K2.7/K2.6、Claude Opus/Sonnet/Haiku）。当用户要求"选模型"、"用哪个模型"、"路由"、"评估这个 prompt 该用什么跑"时使用；也用于长任务启动前的自检。
+description: 在开始非平凡任务前，调用 agent-model-router 分析任务画像并推荐最优模型与思考强度（覆盖中美 10 大厂商 32 个 Agent 模型，支持 Codex / Google Antigravity 等 15 款客户端原生 MCP 接入、客户端模型白名单与会话定死锁）。当用户要求"选模型"、"用哪个模型"、"路由"、"定死模型"或"检查哪些 AI 客户端接入了 MCP"时使用。
 ---
 
 # Model Router —— 提示词路由技能
@@ -11,28 +11,36 @@ description: 在开始非平凡任务前，调用 agent-model-router 分析任�
 ## 何时调用
 
 - 用户给出的任务明显复杂（多文件改动、架构设计、长文档分析）之前
-- 用户明确要求"评估该用哪个模型 / 哪个思考档"
+- 用户明确要求"评估该用哪个模型 / 哪个思考档"或"只在当前客户端的模型里选一个定死"
 - 批量任务开始前，决定整条流水线用哪档模型
+- 需要检查本机各 AI 客户端的 MCP 接入状态（调用 `detect_clients`，只读且不读取密钥）
 - 简单问答、闲聊、一行命令类任务**不要调用**（路由开销大于收益）
 
 ## 如何调用（按可用工具优先级）
 
 1. **MCP**（若已注册 `agent-model-router` server）：
    调用 `route_prompt`，传入用户提示词。宿主已明确材料与目标时可传入 `context.goal`、`inputTypes` 等结构化字段。`preset` 默认 `balanced`。
+   - `route_prompt`：传入用户提示词；若当前客户端有明确可用模型列表，传入 `availableModels: [...]` 严格限定候选池；传入 `lock: true`（可选 `sessionId`）将选出的模型与思考档位定死到当前会话，保护前缀缓存。
+   - `pin_model` / `unlock_session`：手动将当前会话定死到指定模型，或在需要切换时解锁。
+   - `explain_route`：需要向用户解释候选评分拆解、过滤原因与门控变化时调用。
+   - `get_routing_stats`：查看本地反馈日志的成功率、成本与延迟统计。
+   - `detect_clients`：只读查看本机 15 款主流 AI 客户端（含 Codex CLI、Google Antigravity）的 MCP 接入状态与声明模型。
 2. **CLI**（宿主启动本地 Node 进程）：把提示词作为 UTF-8 stdin。
    ```js
-   import { spawnSync } from 'node:child_process'
+   import { execFile } from 'node:child_process'
 
    function routeOrNull(routerFile, prompt) {
-     const result = spawnSync(process.execPath, [routerFile, 'decide', '--json'], {
-       input: prompt, encoding: 'utf8', shell: false, timeout: 3000,
+     return new Promise(resolve => {
+       const child = execFile(process.execPath, [routerFile, 'decide', '--json'], {
+         encoding: 'utf8', shell: false, windowsHide: true, timeout: 3000, killSignal: 'SIGKILL',
+       }, (error, stdout) => {
+         if (error) return resolve(null)
+         try { resolve(JSON.parse(stdout)) } catch { resolve(null) }
+       })
+       child.stdin?.on('error', () => resolve(null))
+       child.stdin?.end(prompt, 'utf8')
      })
-     if (result.error || result.status !== 0) return null
-     try {
-       return JSON.parse(result.stdout)
-     } catch {
-       return null
-     }
+     .catch(() => null)
    }
    ```
 
@@ -43,16 +51,18 @@ description: 在开始非平凡任务前，调用 agent-model-router 分析任�
 - `model` 是目录 ID，`modelName` 是显示名称，`apiModel` 是请求模型名。
 - `effort` 有 `low`、`medium`、`high`、`max` 四档。`apiParams` 按端点协议生成，宿主按 `provider` 与 `apiProtocol` 核对模型与参数后应用建议。
 - `context.requiredTools` 可声明任务实际需要的已授权工具。估算预算遇到未计量的附件时，提供包含材料的 `context.inputTokens` 和包含可计费推理的 `context.expectedOutputTokens`。
+- 使用白名单时，`clientModelId` 对应客户端请求中的模型名。会话锁状态及约束冲突原因见 `lock`。`mode: "shadow"` 只计算新会话对照，`mode: "active"` 允许新会话采用风险与健康信号。
 
 应用策略：
 
 1. **推荐与当前一致** → 直接执行，不必向用户提及路由过程
-2. **不一致** → 一句话告知用户推荐及理由，按客户端机制切换（如 `/model`），或询问用户是否切换
+2. **不一致** → 只在新会话初始化时采用建议。活跃会话沿用原锁，遇到 `escalationAdvice` 时告知用户重开会话的理由和备选模型
 3. **`policy.hold: true`** → 用 `policy.holdReasons` 和 `policy.gate` 说明门控原因、实际模型档位及思考建议的变化。推荐为空时检查 `policy.constraints` 和 `filteredOut`。
 4. **fail-open** → 本工具任何异常、超时、输出缺失时，忽略它继续任务，绝不因路由失败阻断工作
 
 ## 硬性规则
 
 - 宿主按实际 Provider 的会话与缓存策略应用思考设置。Hook 通过 `additionalContext` 将建议交给宿主。
+- 启用会话锁后始终沿用已选模型和思考档位。硬约束失效时停止使用不适用的候选，保留原锁。`forceReRoute` 只读重算，重开会话时使用新的会话 ID。
 - 路由结果只是建议：用户明确指定模型/档位时，**用户优先**
-- `--shadow` 记录候选建议供离线分析。`--record` 或 MCP 的 `record: true` 可获取反馈编号。判断成功率需要带判据的执行结果。策略更新前运行 `node eval/replay.mjs --check`。
+- `--shadow` 记录候选建议供离线分析。`--record` 或 MCP 的 `record: true` 可获取反馈编号。策略更新前运行 `node eval/replay.mjs --check`。

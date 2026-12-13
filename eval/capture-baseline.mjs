@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { mkdtempSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,9 +16,16 @@ function option(name) {
 
 const routerPath = option('--router')
 const destination = option('--out')
+const mode = option('--mode') ?? 'off'
+if (!['off', 'shadow'].includes(mode)) throw new Error('Only off or shadow can capture the pinned policy')
+if (destination && /baseline\.json$/i.test(destination)) throw new Error('Refusing to overwrite the baseline')
+const shadow = mode === 'shadow' ? (await import('../router.mjs')).shadowRoute : null
 const source = (routerPath
   ? readFileSync(routerPath, 'utf8')
-  : execFileSync('git', ['show', `${BASE_COMMIT}:router.mjs`], { cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8' })
+  : (await promisify(execFile)('git', ['show', `${BASE_COMMIT}:router.mjs`], {
+      cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8', windowsHide: true,
+      shell: false, timeout: 8000, killSignal: 'SIGKILL',
+    })).stdout
 ).replace(/\r\n/g, '\n')
 if (digest(source) !== BASE_SOURCE_SHA256) throw new Error('Baseline source does not match the pinned commit')
 
@@ -30,16 +38,19 @@ try {
   const { decide } = await import(pathToFileURL(tempRouter))
   const rows = cases.map(row => {
     const { prompt, options } = caseInput(row)
-    return { id: row.id, ...prediction(decide(prompt, options)) }
+    const pinned = decide(prompt, options)
+    const decision = shadow ? shadow(pinned, prompt, options) : pinned
+    return { id: row.id, ...prediction(decision) }
   })
-  const catalogs = Object.fromEntries(['kimi', 'claude'].map(profile => {
-    const listed = execFileSync(process.execPath, [tempRouter, 'models', '--profile', profile], {
-      encoding: 'utf8', timeout: 8000,
+  const catalogs = {}
+  for (const profile of ['kimi', 'claude']) {
+    const { stdout } = await promisify(execFile)(process.execPath, [tempRouter, 'models', '--profile', profile], {
+      encoding: 'utf8', timeout: 8000, shell: false, windowsHide: true, killSignal: 'SIGKILL',
     })
-    return [profile, JSON.parse(listed).map(({ id, modalities, contextK, priceIn, priceOut }) => ({
+    catalogs[profile] = JSON.parse(stdout).map(({ id, modalities, contextK, priceIn, priceOut }) => ({
       id, modalities, contextK, priceIn, priceOut,
-    }))]
-  }))
+    }))
+  }
   const header = {
     schemaVersion: 2, baseCommit: BASE_COMMIT, sourceSha256: BASE_SOURCE_SHA256, fixtureSha256: checksum, catalogs,
   }

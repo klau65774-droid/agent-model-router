@@ -18,3 +18,24 @@ attempts.jsonl
 paired-requests.json
 execution-report.md
 replay-result.md
+
+# Local state, client backups, diagnostics and review-only candidates
+.agent-model-router/
+.codex/
+.claude/
+.agents/
+*.guard.json
+*.guard.json.lock
+session-locks.json*
+feedback-*.jsonl
+*.jsonl.lock
+*.bak
+*.tmp
+*.pem
+*.key
+baseline-rebuilt.json
+baseline-shadow.json
+candidate-tuning-patch.json
+evolution-report.md
+verification.json
+acceptance-report.md

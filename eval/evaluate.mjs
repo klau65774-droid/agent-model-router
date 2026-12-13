@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { decide, modelsFor } from '../router.mjs'
 import { BASE_COMMIT, BASE_SOURCE_SHA256, caseInput, EFFORTS, loadCases, prediction, TIERS } from './fixtures.mjs'
 
@@ -27,7 +29,7 @@ function outsideBand(value, acceptable, scale) {
   }
 }
 
-function grade(pred, label, models) {
+export function grade(pred, label, models) {
   const feasible = models.some(model => passesHardConstraints(model, label.hard))
   const selected = pred.model === null ? null : models.find(model => model.id === pred.model)
   const violation = pred.model !== null && !passesHardConstraints(selected, label.hard)
@@ -76,7 +78,7 @@ export function replay({ split, check = false } = {}) {
         (old.comparable && !old.over && current.over)
       )) regressions.push(`${row.id}: critical task regression`)
     }
-    results.push({ row, old, current })
+    results.push({ row, old, current, confidence: report.profile.taskType.confidence })
   }
   return { results, regressions, checksum }
 }
@@ -90,9 +92,31 @@ export function summary(results, policy) {
   }, { count: 0, typeCorrect: 0, violation: 0, missed: 0, comparable: 0, over: 0, under: 0 })
 }
 
+// Binary target = correct primary class. No model success label is inferred.
+export function calibrationMetrics(rows) {
+  const bins = Array(10).fill(0)
+  let square = 0
+  for (const { confidence, typeCorrect } of rows) {
+    const error = confidence - Number(typeCorrect)
+    square += error ** 2
+    bins[Math.min(9, Math.floor(confidence * 10))] += error
+  }
+  return { brier: square / rows.length, ece: bins.reduce((s, v) => s + Math.abs(v), 0) / rows.length }
+}
+
 function quantile(values, p) {
   const sorted = [...values].sort((a, b) => a - b)
   return sorted.length ? sorted[Math.ceil(p * sorted.length) - 1] : null
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { results, regressions } = replay({ check: true })
+  console.log(JSON.stringify({
+    historical: summary(results, 'old'), current: summary(results, 'current'),
+    classification: calibrationMetrics(results.map(r => ({ confidence: r.confidence, typeCorrect: r.current.typeCorrect }))),
+    historicalModelMatches: results.filter(r => r.current.model === r.old.model).length, regressions,
+  }, null, 2))
+  if (regressions.length) process.exitCode = 1
 }
 
 function measured(executions, name) {

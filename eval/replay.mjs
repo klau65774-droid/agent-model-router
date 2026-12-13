@@ -3,17 +3,22 @@ import { POLICY_VERSION } from '../router.mjs'
 import { feedbackLogPath, readFeedbackLog } from '../lib/feedback.mjs'
 import { executionSummary, replay, summary } from './evaluate.mjs'
 import { BASE_COMMIT } from './fixtures.mjs'
+import { comparisonMarkdown } from './experiment.mjs'
 
 const UNKNOWN = '不可评估'
 
 function usage() {
-  return 'Usage: node eval/replay.mjs [--split tuning|holdout] [--feedback path] [--out path] [--check]'
+  return 'Usage: node eval/replay.mjs [--split tuning|holdout] [--feedback path] [--out path] [--check] [--compare-vnext]'
 }
 
 function parseArgs(args) {
   const options = {}
   for (let i = 0; i < args.length; i++) {
     const key = args[i]
+    if (key === '--compare-vnext') {
+      options.compare = true
+      continue
+    }
     if (key === '--check') {
       options.check = true
       continue
@@ -120,6 +125,9 @@ function render({ results, regressions, checksum }, options) {
   lines.push('', ...executionRows(options.feedback),
     '', '成功率使用已经标明成功或失败且有判据的反馈。成本、P50 和 P95 只使用实测值，分位数采用最近秩。每项指标单独标注样本量。影子推荐、模型不匹配的执行及单纯采纳反馈均排除于策略执行指标之外。不同版本的执行记录可能对应不同任务分布。',
     '', '## 回归验收', '')
+  lines.push('CI 分两组核对。历史策略在 off 和 shadow 下独立重建，与冻结 JSON 做深比较。在线策略通过 routeOnline 逐条比较 off 和 shadow，并校验升级前的五字段预测指纹。两代目录与硬约束不同，线上保留当前硬约束。', '')
+  lines.push('热路径压测分开统计首次在线扫描与常驻宿主预热后的 50 次请求，预热耗时单独记录。预热组必须每次都有真实 Git 差异、历史和结构采样。单次 CLI 可能触发 45 ms 预算降级。', '')
+  if (options.compare) lines.splice(lines.indexOf('## 执行结果'), 0, ...comparisonMarkdown(options, regressions))
   if (options.check) {
     lines.push(regressions.length ? `检查失败（${regressions.length} 项）。` : '检查通过。固定输入逐项重放一致，保留集硬约束违规与漏荐均为 0，关键任务未出现新增分类或档位错误。')
     if (regressions.length) lines.push('', ...regressions.map(item => `- ${item}`))
@@ -132,7 +140,10 @@ try {
   const options = parseArgs(process.argv.slice(2))
   const evaluation = replay({ split: options.split, check: options.check })
   const markdown = render(evaluation, options)
-  if (options.out) writeFileSync(options.out, markdown)
+  if (options.out) {
+    if (/baseline\.json$/i.test(options.out)) throw new Error('Refusing to overwrite the baseline')
+    writeFileSync(options.out, markdown)
+  }
   else process.stdout.write(markdown)
   if (evaluation.regressions.length) process.exitCode = 1
 } catch (error) {
