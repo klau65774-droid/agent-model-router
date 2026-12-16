@@ -15,6 +15,11 @@ task.json
 feedback.jsonl
 feedback-request.json
 attempts.jsonl
+paired-manifest.json
+paired-plan.json
+paired-report.json
+issues.jsonl
+verified.parquet
 paired-requests.json
 execution-report.md
 replay-result.md
@@ -39,3 +44,11 @@ candidate-tuning-patch.json
 evolution-report.md
 verification.json
 acceptance-report.md
+
+# Local neural weights and Python caches (keep signed JSON manifest tracked)
+neural/__pycache__/
+*.pyc
+neural/artifacts/*.onnx
+neural/artifacts/tokenizer.json
+neural/artifacts/blind_eval_checkpoint.json
+aa-live-cache.json

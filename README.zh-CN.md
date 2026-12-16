@@ -4,7 +4,7 @@
 
 **首轮前选一次，整个会话沿用同一模型和思考档位。**
 
-[![Version](https://img.shields.io/badge/version-2.3.0-24292f?style=flat-square)](package.json)
+[![Version](https://img.shields.io/badge/version-2.4.0-24292f?style=flat-square)](package.json)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D18-339933?style=flat-square)](package.json)
 [![MIT](https://img.shields.io/badge/license-MIT-24292f?style=flat-square)](LICENSE)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-24292f?style=flat-square)](package.json)
@@ -17,7 +17,7 @@
 
 [数据](#数据表现) · [示例](#路由前后) · [安装](#安装与接入) · [CLI](#cli-命令与参数) · [MCP](#mcp-工具) · [卸载](#卸载)
 
-**agent-model-router v2.3.0** · [`rules-v3.2.0`](router.mjs) · [15 款客户端](lib/clients.mjs) · [8 个 MCP 工具](mcp-server.mjs)
+**agent-model-router v2.4.0** · [`rules-v3.4.0`](router.mjs) · [15 款客户端](lib/clients.mjs) · [11 个 MCP 工具](mcp-server.mjs) · [Auto-Proxy](lib/auto-proxy.mjs)
 
 > **主分类命中 98/98** · **硬约束违规 0/98** · 仿真会话延迟 **−4.312%** · 仿真费用 **+4.017%**
 >
@@ -39,11 +39,11 @@
 | 集合 | 策略 | 分类命中 | 硬约束违规 | 可行却漏荐 | 选高 | 选低 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | tuning | `4d9cffe` | 35/63 | 7/63 | 0/63 | 15/53 | 8/53 |
-| tuning | `rules-v3.2.0` | 63/63 | 0/63 | 0/63 | 3/57 | 0/57 |
+| tuning | `rules-v3.3.0` | 63/63 | 0/63 | 0/63 | 3/57 | 0/57 |
 | holdout | `4d9cffe` | 10/35 | 4/35 | 0/35 | 14/30 | 5/30 |
-| holdout | `rules-v3.2.0` | 35/35 | 0/35 | 0/35 | 0/31 | 0/31 |
+| holdout | `rules-v3.3.0` | 35/35 | 0/35 | 0/35 | 0/31 | 0/31 |
 | 合计 | `4d9cffe` | 45/98 | 11/98 | 0/98 | 29/83 | 13/83 |
-| 合计 | `rules-v3.2.0` | **98/98** | **0/98** | **0/98** | **3/88** | **0/88** |
+| 合计 | `rules-v3.3.0` | **98/98** | **0/98** | **0/98** | **3/88** | **0/88** |
 
 分类正确，模型也可能选错。最后两列只统计非空且合规的推荐。模型档位或思考强度任一越界就计入对应方向。32 条标记为 `critical` 的样例中，22 条得到合规推荐，10 条无可行模型。3 条选高的样例全在调参集，分别为 `release-notes-3`、`no-work-schedule-1` 和 `no-work-schedule-2`。
 
@@ -449,7 +449,7 @@ node router.mjs policy
 node router.mjs decide "Extract the customer IDs." --profile claude --mode off --json
 ```
 
-确认策略版本为 `rules-v3.2.0`，`profile.taskType.value` 为 `extract`。用 `clients` 查看 `registered`，再从宿主验证 `tools/list`。注册让工具可用。让宿主在首轮前调用 `route_prompt` 并应用会话锁，接入就完成了。
+确认策略版本为 `rules-v3.3.0`，`profile.taskType.value` 为 `extract`。用 `clients` 查看 `registered`，再从宿主验证 `tools/list`。注册让工具可用。让宿主在首轮前调用 `route_prompt` 并应用会话锁，接入就完成了。
 
 ## 完整速查
 
@@ -507,11 +507,18 @@ node router.mjs decide "Extract the customer IDs." --profile claude --mode off -
 
 ### 评测、回放与演进脚本
 
+[真实修复任务配对评测](docs/paired-evaluation.md)在同一批任务上对比自动路由与固定旗舰的首试修复率和回归率。另有 500 题 SWE-bench Verified 历史回放，历史模型使用兜底画像，结果无法代表当前目录的实测表现。
+
+`--mode active --preset balanced` 下，新会话中的 high 档代码修复有具体故障证据时，优先考虑质量达到最佳可行候选 75% 或 90% 的模型。两个比例是启发式阈值。默认影子模式可通过 `vnext.projectedWinner` 预览变化。[修复选模诊断与对比](docs/repair-routing.md)包含解决率和费用变化。
+
 | 入口 | 参数 | 行为 |
 | --- | --- | --- |
 | [eval/evaluate.mjs](eval/evaluate.mjs) | `node eval/evaluate.mjs` | JSON 汇总、Brier、ECE、模型一致数与退化项 |
 | [eval/replay.mjs](eval/replay.mjs) · `npm run replay` | `--split` (`tuning` / `holdout`) `--check` `--compare-vnext` `--feedback path` `--out path` | Markdown 输出到标准输出或文件。`--check` 必须包含保留集。显式指定的日志缺失会报错。 |
 | [eval/capture-baseline.mjs](eval/capture-baseline.mjs) · `npm run baseline` | `--router path` `--mode` (`off` / `shadow`) `--out path` | 校验 Git 历史源码或本地副本的 SHA-256，输出 JSON。拒绝写入以 `baseline.json` 结尾的路径。 |
+| [eval/paired.mjs](eval/paired.mjs) · `npm run paired --` | `plan --manifest FILE` 或 `grade --manifest FILE --attempts FILE [--check]` | 冻结选模或评分。可信宿主可调用 [runPairs](eval/paired-run.mjs) 采集结果。 |
+| [eval/verified-replay.mjs](eval/verified-replay.mjs) | `DATA_DIR [--out NEW_FILE]` | 离线关联已固定版本的公开逐题结果。 |
+| [eval/repair-diagnostics.mjs](eval/repair-diagnostics.mjs) | `DATA_DIR` | 对两组候选做同价、同速、会话惩罚与提示词对照，不读取成败标签。 |
 | [eval/evolve.mjs](eval/evolve.mjs) | `--dry-run` `--seed N` `--feedback path` `--out-dir dir` | 打印补丁与报告。导出生成 `candidate-tuning-patch.json` 和 `evolution-report.md`，拒绝覆盖同名产物。 |
 | [eval/experiment.mjs](eval/experiment.mjs) | `experiment`、`compare`、`safetyLoss`、`metrics` | 回放与调参共用的库，无独立命令行入口。 |
 | [eval/fixtures.mjs](eval/fixtures.mjs) | `loadCases`、`caseInput`、`prediction` | 校验 ID、分组和标注区间。展开材料，提取类型、模型、档位、思考强度和 HOLD。 |
@@ -573,8 +580,18 @@ node eval/evolve.mjs --dry-run
 | [integration.test.mjs](test/integration.test.mjs) | 17 | CLI、Hook 与 MCP 往返，轮转、归因及错误处理 |
 | [audit-regressions.test.mjs](test/audit-regressions.test.mjs) | 18 | 预算等值、协议一致性、反馈更正、轮转中断和安装器 |
 | [chaos-and-evolution.test.mjs](test/chaos-and-evolution.test.mjs) | 21 | 预测指纹、损坏状态、隐私、Git 超时、仿真、熔断、并发锁与确定性调参 |
+| [paired.test.mjs](test/paired.test.mjs) · [paired-run](test/paired-run.test.mjs) · [paired-grade](test/paired-grade.test.mjs) · [verified-replay](test/verified-replay.test.mjs) | 14 | 任务计划、宿主执行接口、配对首试评分、历史回放 |
+| [repair-routing](test/repair-routing.test.mjs) · [repair-diagnostics](test/repair-diagnostics.test.mjs) | 8 | 修复意图、相对质量、校准、硬约束、会话锁和诊断 |
+| [repair-utility](test/repair-utility.test.mjs) · [repair-invariants](test/repair-invariants.test.mjs) · [session-cost](test/session-cost.test.mjs) · [usability-fixes](test/usability-fixes.test.mjs) | 20 | 冻结 B7 修复效用、会话成本预测、中文与预算路由修复 |
+| [aa-live-recommender](test/aa-live-recommender.test.mjs) · [mcp-live-recommender](test/mcp-live-recommender.test.mjs) · [auto-proxy](test/auto-proxy.test.mjs) | 28 | 双通道 AA 五维评分、会话显式门控 MCP、平台可用池与单模型会话锁 `auto-proxy` |
 
-89 项测试中包含一个 320 文件的 Git 测试仓库。计时测试要求两组各 50 次路由的 p99 均低于 60 毫秒，其中一组使用预热数据。阈值只针对本地路由，模型推理另计。
+全部 159 项测试通过（`node --test`），包含一个 320 文件的 Git 测试仓库。计时测试要求两组各 50 次路由的 p99 均低于 60 毫秒，其中一组使用预热数据。
+
+### v2.4.0 新增能力：类 Grok Auto 代理、五维实时 AA 与本地 INT8 ONNX
+
+- **平台收敛 `auto-proxy`（[lib/auto-proxy.mjs](lib/auto-proxy.mjs) · [lib/platform-pool.mjs](lib/platform-pool.mjs)）**：本机回环透明代理（`node router.mjs auto-proxy --upstream <url> --client codex --allowed-models ...`），支持 OpenAI Responses、OpenAI Chat 与 Anthropic Messages 协议。**首轮**仅在当前平台可用模型池中选定 1 个模型并锁死，**同一会话后续补充提示词绝不换模型**（保护前缀缓存），仅动态调整该模型的思考强度（`low / medium / high / xhigh / max`）。
+- **五维实时 Artificial Analysis + 本地 INT8 ONNX（[lib/aa-client.mjs](lib/aa-client.mjs) · [lib/joint-recommender.mjs](lib/joint-recommender.mjs) · [neural/](neural/)）**：按基础规格、智能能力、推理性能、成本经济性、安全与可靠性五个维度评估 `(Model × Effort)`，支持双通道实时同步（`sync-aa` / `serve`）与可选本地 CPU INT8 ONNX Cross-Attention 决策模型（训练/推理脚本见 `neural/`，大权重文件不入库，启动时按 [router-5dim-neural.v1.json](neural/artifacts/router-5dim-neural.v1.json) 校验 SHA-256）。
+- **会话门控实时 MCP 工具（[lib/mcp-live-session.mjs](lib/mcp-live-session.mjs)）**：`live_recommender_session`、`recommend_models_live`、`sync_aa_models` 默认关闭且 fail-closed，仅在当前会话显式传入 `confirmUserRequest: true` 时启用，默认自动收敛至当前宿主平台模型池并支持 `lockModelPerSession: true`。
 
 ### 隐私与本地状态
 

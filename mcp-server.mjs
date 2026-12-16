@@ -10,6 +10,7 @@
 //   detect_clients    — 只读扫描本机 15 款 AI 客户端 MCP 接入状态与声明模型（不读取密钥）
 //   pin_model         — 手动将指定会话锁定到某一个客户端模型与思考档位
 //   unlock_session    — 解除指定会话的模型锁定或查看当前已锁定会话
+//   live_recommender_session / recommend_models_live / sync_aa_models — 仅当前会话显式开启
 // ─────────────────────────────────────────────────────────────────
 import { createInterface } from 'node:readline'
 import {
@@ -30,8 +31,9 @@ import { inferProfileFromClientInfo, inspectClients, SUPPORTED_CLIENT_IDS } from
 import { modelIdentifier, sessionKey } from './lib/session-lock.mjs'
 import { createWorkspaceRadar } from './lib/workspace-radar.mjs'
 import { publicLabel } from './lib/metadata.mjs'
+import { LiveSessions, LIVE_SCHEMAS } from './lib/mcp-live-session.mjs'
 
-const SERVER_INFO = { name: 'agent-model-router', version: '2.3.0' }
+const SERVER_INFO = { name: 'agent-model-router', version: '2.4.0' }
 const PROTOCOL_VERSION = '2024-11-05'
 const PROFILES = availableProfiles()
 const PRESETS = availablePresets()
@@ -83,6 +85,14 @@ try {
   process.exit(1)
 }
 
+const live = new LiveSessions({
+  localModels: config.models ?? null,
+  defaultAvailableModels: config.availableModels ?? null,
+  getHostContext: () => ({
+    client: detectedClientName,
+    profile: config.profile ?? detectedClientProfile ?? null,
+  }),
+})
 const radarSource = config.vnext?.prewarm === true && config.vnext.radar !== false &&
   config.vnext.cacheMs !== 0 && ['active', 'shadow'].includes(config.vnext.mode)
   ? createWorkspaceRadar({ structural: config.vnext.structural === true }) : null
@@ -215,6 +225,21 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: 'live_recommender_session',
+    description: '默认关闭；仅当用户在当前会话中明确要求开启实时五维模型整合与神经推荐功能时，才可传入 action: "enable" 与 confirmUserRequest: true 开启；支持 lockModelPerSession: true（首轮定模并锁死，后续补充提示词仅动态调整该模型的思考强度）；会话结束或不再需要时可 disable 回收本地 ONNX 内存。',
+    inputSchema: LIVE_SCHEMAS.live_recommender_session,
+  },
+  {
+    name: 'recommend_models_live',
+    description: '【需当前会话先通过 live_recommender_session 开启】基于五大核心维度（基础规格、智能能力、推理性能、成本经济性、安全与可靠性）融合双通道 Artificial Analysis 实时数据与本地轻量 ONNX Cross-Attention 决策模型进行 (Model × Effort) 联合推荐。默认自动收敛至当前宿主平台可用模型池并返回 platformDispatch；开启 lockModelPerSession / lockModel 后首轮定模、后续仅调整该模型思考强度。未开启会话时直接拒绝且零副作用。',
+    inputSchema: LIVE_SCHEMAS.recommend_models_live,
+  },
+  {
+    name: 'sync_aa_models',
+    description: '【需当前会话先通过 live_recommender_session 开启】手动触发双通道 Artificial Analysis 实时数据同步（action: "sync"），或查看整合后的五维实时模型池（action: "list"）。未开启会话时直接拒绝且零副作用。',
+    inputSchema: LIVE_SCHEMAS.sync_aa_models,
+  },
 ]
 
 function reply(id, result) {
@@ -291,7 +316,9 @@ async function handle(msg) {
         const name = params.name
         const { arguments: a = {} } = params
         if (!isObject(a)) return replyError(id, -32602, 'tool arguments must be an object')
-        if (name === 'route_prompt') {
+        if (Object.hasOwn(LIVE_SCHEMAS, name)) {
+          reply(id, textResult(await live.call(name, a)))
+        } else if (name === 'route_prompt') {
           if (a.prompt !== undefined && typeof a.prompt !== 'string') throw new TypeError('prompt must be a string')
           if (a.prompt === undefined && !a.context?.goal && !a.context?.taskType) throw new TypeError('provide a prompt or a structured goal')
           if (a.record !== undefined && typeof a.record !== 'boolean') throw new TypeError('record must be a boolean')
@@ -444,15 +471,22 @@ async function handle(msg) {
 }
 
 const rl = createInterface({ input: process.stdin, terminal: false })
-for await (const line of rl) {
-  const t = line.trim()
-  if (!t) continue
-  let message
-  try {
-    message = JSON.parse(t)
-  } catch {
-    replyError(null, -32700, 'parse error')
-    continue
+process.once('exit', () => live.kill())
+process.once('SIGINT', () => process.exit(130))
+process.once('SIGTERM', () => process.exit(143))
+try {
+  for await (const line of rl) {
+    const t = line.trim()
+    if (!t) continue
+    let message
+    try {
+      message = JSON.parse(t)
+    } catch {
+      replyError(null, -32700, 'parse error')
+      continue
+    }
+    await handle(message)
   }
-  await handle(message)
+} finally {
+  await live.close()
 }

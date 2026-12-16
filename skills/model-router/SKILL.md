@@ -44,6 +44,14 @@ description: 在开始非平凡任务前，调用 agent-model-router 分析任�
    }
    ```
 
+## 实时五维推荐（MCP，默认关闭）
+
+仅当用户在**当前会话明确要求开启**实时五维模型整合与神经推荐时，才可调用 `live_recommender_session` 并传入 `action: "enable", confirmUserRequest: true`。普通选模请求、复杂任务或历史授权均不能触发开启。每个会话使用独立的 `sessionId`，后续调用沿用原值。用 `status` 查询状态，会话结束或不再需要时用 `disable` 关闭，最后一个会话关闭时回收本地 ONNX 内存。
+
+- 开启后用 `recommend_models_live` 传入 `prompt`（默认 `scope: "platform"` 自动收敛至当前宿主平台的可用模型池；传入 `availableModels` 可进一步限定为精确白名单）。建议开启 `lockModelPerSession: true`（或调用时传 `lockModel: true`）：首轮选定模型并锁死，同一会话后续补充提示词**不再切换模型**，仅动态调整该模型的思考强度（保护前缀缓存）。返回中的 `platformDispatch` 给出当前平台原生派发信息（Codex 对应 `wireModel + reasoningEffort`，Antigravity 对应 `subagentModel`）。默认按需启动本地 ONNX，`useNeural: false` 仅做确定性评分。
+- 对支持自定义 `base_url` 的客户端（如 Codex 自定义 provider、Claude Code、OpenCode 等），可运行 `node router.mjs auto-proxy --upstream <url> --client codex --allowed-models <...>` 实现类 Grok Auto 透明自动路由代理（同样严格遵循“首轮定模，同会话后续仅调思考强度”）。
+- `sync_aa_models` 的 `list` 查看模型池，`sync` 手动同步 Artificial Analysis。开启本身不会同步。离线使用可在开启时指定 `aaChannel: "offline"`。凭据仅由宿主环境提供，禁止通过工具传递。
+
 ## 如何应用结果
 
 读取 JSON 中的 `recommendation`：

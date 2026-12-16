@@ -1,0 +1,235 @@
+{
+  "schemaVersion": 1,
+  "bundleId": "repair-utility-v1-b7-hybrid",
+  "status": "frozen-for-blind-verification",
+  "featureSchema": "repair-shape-7-v1",
+  "featureNames": [
+    "log_chars",
+    "log_lines",
+    "code_line_ratio",
+    "log_file_paths",
+    "log_call_symbols",
+    "repeat_line_ratio",
+    "struct_punct_density"
+  ],
+  "featureCodeHash": "18892e1e9682c0f7835ed653769fdffd7648eec678e444b57303665a3a83116f",
+  "modelMetaVersion": "repair-meta-v1",
+  "trainingProtocol": {
+    "devDataset": "SWE-bench_Verified",
+    "devSamplesTotal": 500,
+    "devSamplesEligible": 471,
+    "devRepos": 12,
+    "devRawSha256": {
+      "issues.jsonl": "e3a61c9af77badb5c0085362ae6c0414970d55fbeee93e8a5b94840ec8d83293",
+      "haiku.json": "4104e3cf041d57048ac22bf1ffc0805b154a064dfcbb1c0666647e4613008533",
+      "sonnet.json": "c7f61049937deafa6327e0d5f17c0baf482751388530530bb9f5d53ce0fbf7cc",
+      "opus.json": "398024bbdfe2e5905068258573d7ef4dfea6299859d0ea7eddbdb1868a226cea"
+    },
+    "repoWeightCap": 50,
+    "standardizeClip": 3,
+    "gainRidge": 8,
+    "costRidge": 2,
+    "residualGainRidge": 8,
+    "residualCostRidge": 2,
+    "fixedPhi": 0,
+    "fixedTau": 0.3333333333333333,
+    "pairedBudgetRho": 0.6,
+    "zeroShotEta": 0.95,
+    "costFloorUsd": 0.01,
+    "residualCrossFit": "inner-leave-one-repo-out"
+  },
+  "normalization": {
+    "clip": 3,
+    "mean": [
+      7.1595733448756524,
+      3.316477524161254,
+      0.4013033630287296,
+      0.6301255504515682,
+      2.2828021176672224,
+      0.1327672172263473,
+      0.044660758091443466
+    ],
+    "std": [
+      0.8795573147438113,
+      0.9657716966357022,
+      0.27597629366128706,
+      0.6911282071945031,
+      0.8342109166960721,
+      0.15157738369229348,
+      0.03158940600154633
+    ]
+  },
+  "sharedBase": {
+    "fixedPhi": 0,
+    "fixedTau": 0.3333333333333333,
+    "referenceUnitPriceUsd": 2.6,
+    "duanSmear": 1.1806913472534848,
+    "gainBeta": [
+      0.29753212843565846,
+      -0.006922249635365756,
+      -0.010599542368689614,
+      -0.006611591237888232,
+      -0.004267324733477074,
+      -0.0061111219793004955,
+      -0.015993171916465338,
+      -0.008674063933408799
+    ],
+    "costGamma": [
+      -1.082612615107429,
+      0.02230644468595519,
+      0.024339908019144617,
+      0.006727183654198895,
+      -0.018413403457852976,
+      0.00318931908000646,
+      0.009682076780855428,
+      0.02122730749688713
+    ],
+    "costFloorUsd": 0.01
+  },
+  "zeroShot": {
+    "eta": 0.95,
+    "lambdaUsd": 0.3131857252465324,
+    "reference": {
+      "lowId": "claude-haiku-4-5",
+      "highId": "claude-opus-4-5",
+      "thetaLow": 0.43897600000000003,
+      "thetaHigh": 0.7535709999999998,
+      "qLow": 2.6,
+      "qHigh": 13,
+      "neutralGainSpread": 0.09360211994521589,
+      "neutralCostSpreadUsd": 0.28392741680023187
+    }
+  },
+  "pairedProfiles": [
+    {
+      "profileId": "claude-4.5-mini-swe-agent-v2-high",
+      "provider": "anthropic",
+      "apiProtocol": "anthropic-messages-adaptive",
+      "executor": "mini-swe-agent@2.0.0",
+      "effort": "high",
+      "billingEnv": "usd-per-issue",
+      "exactPoolOnly": true,
+      "modelOrder": [
+        "claude-haiku-4-5",
+        "claude-sonnet-4-5",
+        "claude-opus-4-5"
+      ],
+      "budgetRho": 0.6,
+      "targetMeanCostUsd": 0.5747446031634815,
+      "lambdaUsd": 0.1997826686128974,
+      "residuals": {
+        "claude-haiku-4-5": {
+          "gainBeta": [
+            0.004781860107997719,
+            0.0009034910499149265,
+            0.0015583203639072754,
+            0.0006723457358069858,
+            0.0014068496365209828,
+            0.0005310578119900277,
+            0.002026975760666352,
+            0.001686909910937346
+          ],
+          "costBeta": [
+            -0.08674505780222742,
+            0.0016263147691983207,
+            0.002379070629301856,
+            -0.003535200199765359,
+            -0.007314560530019963,
+            -0.003112329422416477,
+            -0.0009933603830049238,
+            0.00452708556805883
+          ]
+        },
+        "claude-sonnet-4-5": {
+          "gainBeta": [
+            -0.008416361295899517,
+            -0.0008491420839307534,
+            -0.0011066314674763973,
+            -0.00015377424808078556,
+            -0.002488486514382482,
+            -0.00012754341731045348,
+            0.00015588481555033545,
+            -0.0010882579829576274
+          ],
+          "costBeta": [
+            0.07817235349434835,
+            0.005851433497526618,
+            0.005782490328720173,
+            0.001164785143572756,
+            -0.0025323655675310195,
+            0.000008338867707116974,
+            -0.004347829158363317,
+            0.007868330383804408
+          ]
+        },
+        "claude-opus-4-5": {
+          "gainBeta": [
+            0.003634501187901787,
+            -0.00005434896598417666,
+            -0.00045168889643087555,
+            -0.0005185714877261994,
+            0.0010816368778615022,
+            -0.0004035143946795728,
+            -0.002182860576216689,
+            -0.0005986519279797178
+          ],
+          "costBeta": [
+            0.06526035429757408,
+            0.015038536021308602,
+            0.014979597961481447,
+            -0.005059465157058202,
+            -0.013066850278484272,
+            0.0007482328073279476,
+            0.00003066514201988308,
+            0.016756851790643002
+          ]
+        }
+      }
+    }
+  ],
+  "devOofVerification": {
+    "pairedCalibrated": {
+      "mix": [
+        135,
+        15,
+        350
+      ],
+      "solved": 374,
+      "cost": 301.7839,
+      "vsSameCostHO": 8.1268,
+      "repoAllLift": 5.5686,
+      "repoAllP": 0.071591,
+      "repoEligLift": 6.1514,
+      "repoEligP": 0.041027
+    },
+    "zeroShotPrior": {
+      "mix": [
+        131,
+        15,
+        354
+      ],
+      "solved": 374,
+      "cost": 300.4584,
+      "vsSameCostHO": 8.4465,
+      "repoAllLift": 5.0768,
+      "repoAllP": 0.093174,
+      "repoEligLift": 5.8149,
+      "repoEligP": 0.050653
+    },
+    "baselineV33": {
+      "mix": [
+        169,
+        224,
+        107
+      ],
+      "solved": 351,
+      "cost": 288.2416,
+      "vsSameCostHO": -11.6075,
+      "repoAllLift": -4.8733,
+      "repoAllP": 0.910328,
+      "repoEligLift": -4.8041,
+      "repoEligP": 0.915709
+    }
+  },
+  "contentSha256": "79951ac145d3bfac0ee599bbea37b42f04d3f0c09673eb3a2492fe127be8ed2e"
+}

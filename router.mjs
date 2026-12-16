@@ -4,20 +4,26 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isObject } from './lib/context.mjs'
 import { configModel, publicLabel } from './lib/metadata.mjs'
-import { analyze } from './lib/task-profile.mjs'
+import { analyze, repairRisk } from './lib/task-profile.mjs'
+import { applyRepairUtility } from './lib/repair-utility.mjs'
+import { forecastAgenticSessionCost, summarizeBudgetGuard } from './lib/session-cost.mjs'
 import { feedbackLogPath, readFeedbackLog, recordFeedback, recordRoute, rotateFeedbackLog } from './lib/feedback.mjs'
 import { buildCalibration, classificationConfidence, DEFAULT_MIN_SAMPLES, evaluateCalibration } from './lib/calibration.mjs'
 import { scanWorkspace } from './lib/workspace-radar.mjs'
-import { physicsOptions, simulateRanking, trajectory } from './lib/physics-sim.mjs'
+import { integrateAgenticSessionCost, physicsOptions, simulateRanking, trajectory } from './lib/physics-sim.mjs'
 import { escalationAdvice, evaluateHealth, healthAlternative, prepareGuard } from './lib/session-guard.mjs'
 import { publicClientResult, disconnectClient, inspectClients, lockCodexConfig, SUPPORTED_CLIENT_IDS, syncClients, unlockCodexConfig } from './lib/clients.mjs'
 import { createLockProxy } from './lib/lock-proxy.mjs'
+import { createAutoProxy } from './lib/auto-proxy.mjs'
+import { AADualChannelClient } from './lib/aa-client.mjs'
+import { createRecommendServer } from './lib/recommend-server.mjs'
 import { defaultSessionLockPath, endpointKey, filterModelsByWhitelist, modelIdentifier, SessionLockStore } from './lib/session-lock.mjs'
 import { executionSummary } from './eval/evaluate.mjs'
 
 export { analyze, SessionLockStore, filterModelsByWhitelist }
-export const POLICY_VERSION = 'rules-v3.2.0'
+export const POLICY_VERSION = 'rules-v3.4.0'
 const REFERENCE = Symbol('reference')
+const PINNED = Symbol('pinned')
 
 // ─── 外置多 Provider 模型库（models/catalog.json，可用 --config 覆盖/扩展） ───
 function loadCatalog() {
@@ -408,6 +414,37 @@ function selected(candidate, effort) {
   return candidate ? { model: candidate.id, tier: candidate.tier, effort, apiParams: candidate.apiParams } : null
 }
 
+// Compare feasible models after session penalties. Calibration is already in
+// total; convert its points to quality units for the admission test only.
+function preferRepairQuality(ranking, risk, qualityWeight) {
+  if (!risk || ranking.length < 2) return null
+  const quality = item => Math.max(0, Math.min(100, item.quality + item.calibrationDelta / qualityWeight))
+  const minimum = Math.max(...ranking.map(quality)) * risk.ratio
+  if (quality(ranking[0]) >= minimum) return null
+  const eligible = [], rest = []
+  for (const item of ranking) {
+    const adjusted = quality(item)
+    item.repairQuality = { value: Math.round(adjusted * 1000) / 1000, eligible: adjusted >= minimum }
+    if (!item.repairQuality.eligible) {
+      item.risks.push('低于本次修复任务的相对质量要求')
+      rest.push(item)
+      continue
+    }
+    // Moderate risk: retain full calibration, but reduce the marginal return
+    // of heuristic quality above the target so cost and speed still matter.
+    if (risk.risk === 'medium' && item.quality > minimum) {
+      const delta = -Math.round((item.quality - minimum) * qualityWeight * 0.5 * 1000) / 1000
+      item.total = Math.round((item.total + delta) * 1000) / 1000
+      item.penalties.push({ reason: 'repair_diminishing_returns', delta })
+    }
+    item.reasons.push(`修复任务达到候选相对质量要求 ${risk.ratio * 100}%`)
+    eligible.push(item)
+  }
+  eligible.sort((a, b) => b.total - a.total)
+  ranking.splice(0, ranking.length, ...eligible, ...rest)
+  return { ...risk, minimum: Math.round(minimum * 1000) / 1000, eligible: eligible.length }
+}
+
 function applyHold(p, candidates, before) {
   const action = p.hold ? (p.holdMode ?? 'raise_tier_and_effort') : 'none'
   const preferredTier = action === 'raise_tier_and_effort' ? (p.stakes === 'high' ? 'flagship' : 'pro') : null
@@ -491,10 +528,11 @@ export function decide(prompt, {
   mode = vnext?.mode ?? 'shadow',
   guard = null,
   [REFERENCE]: legacy,
+  [PINNED]: pinned = false,
 } = {}) {
   if (mode === 'shadow') {
     const cal = resolveCalibration(calibration, calibrationLogPath, minCalibrationSamples)
-    const options = { profile, preset, models, availableModels, context, calibration: cal, guard, vnext }
+    const options = { profile, preset, models, availableModels, context, calibration: cal, guard, vnext, [PINNED]: pinned }
     return shadowRoute(decide(prompt, { ...options, mode: 'off' }), prompt, options)
   }
   const active = mode === 'active'
@@ -522,11 +560,19 @@ export function decide(prompt, {
   const before = p.effort.beforeHold === p.effort.value ? null : rankModels({
     ...p, effort: { ...p.effort, value: p.effort.beforeHold },
   }, modelList, preset, cal, shift)
-  let simulation, states
+  let simulation, states, costForecast = null, budgetGuardApplied = false
   if (enabled) {
     const input = context?.goal && context.goal !== prompt ? context.goal + '\n' + (prompt ?? '') : prompt
     const plan = trajectory(p, input, limits)
     simulation = simulateRanking(ranked.ranking, modelList, plan, limits)
+    costForecast = forecastAgenticSessionCost({
+      profile: p, prompt, context, ranking: ranked.ranking, modelList, calibration: cal, limits, vnext,
+    })
+    const allowBudgetGuard = active && vnext?.budgetCostGuard === true && !pinned
+    const costIntegration = integrateAgenticSessionCost(simulation, ranked.ranking, costForecast, limits, {
+      applyGuard: allowBudgetGuard,
+    })
+    budgetGuardApplied = costIntegration.appliedGuard
     states = evaluateHealth(modelList, guard)
     for (const item of simulation.candidates) item.health = states.get(item.id)
     if (active) {
@@ -545,6 +591,20 @@ export function decide(prompt, {
         }
         list.sort((a, b) => b.total - a.total)
       }
+    }
+  }
+  if (active && !pinned && preset === 'balanced' && p.taskType.value === 'code' && p.effort.value === 'high') {
+    const utility = applyRepairUtility({
+      mode, preset, pinned, profile: p, prompt, context,
+      ranking: ranked.ranking, modelList, simulation, states, vnext,
+    })
+    if (utility.applied) {
+      simulation.repairUtility = utility.summary
+    } else {
+      if (utility.conflicts) simulation.repairUtility = utility.summary
+      const risk = repairRisk(context?.goal ?? String(prompt ?? ''), p.stakes)
+      const repair = preferRepairQuality(ranked.ranking, risk, PRESET_WEIGHTS.balanced.q + shift)
+      if (repair) simulation.repair = repair
     }
   }
   const preHold = selected((before ?? ranked).ranking[0], p.effort.beforeHold)
@@ -581,6 +641,10 @@ export function decide(prompt, {
     }
   }
   const top = ranking[0]
+  if (enabled && costForecast?.status === 'active') {
+    const budgetGuard = summarizeBudgetGuard(costForecast, ranking, { appliedGuard: budgetGuardApplied })
+    if (budgetGuard) simulation.budgetGuard = budgetGuard
+  }
   const missingFields = p.requirements.budgetMissingFields
   const empty = !String(prompt ?? '').trim() && !context?.goal && !context?.taskType
   const degraded = Boolean(empty || CATALOG.degraded || cal?.unavailable || whitelistSummary?.fallbackCount ||
@@ -626,6 +690,8 @@ export function decide(prompt, {
       holdReasons: p.holdReasons,
       rule: '先检查硬约束，HOLD 按影响与清晰度区分“仅提思考档”或“提模型+思考档”，记录实际变化。',
       gate,
+      ...(simulation?.repair ? { repair: simulation.repair } : {}),
+      ...(simulation?.repairUtility ? { repairUtility: simulation.repairUtility } : {}),
       constraints: missingFields.length ? { status: 'incomplete', missingFields }
         : { status: top ? 'satisfied' : 'no_eligible_models' },
       ...(whitelistSummary ? { whitelist: whitelistSummary } : {}),
@@ -640,7 +706,7 @@ export function routeWithLock(prompt, options = {}, lockStore = null) {
   if (!lockStore || !id) return decide(prompt, options)
   const existing = lockStore.get(id)
   const whitelist = availableModels ?? existing?.availableModels ?? null
-  const report = decide(prompt, { ...opts, availableModels: whitelist })
+  const report = decide(prompt, { ...opts, availableModels: whitelist, [PINNED]: Boolean(existing) })
   if (!existing) {
     if ((lock || report.vnext?.mode === 'active') && report.recommendation) {
       const pinned = lockStore.pin(id, { ...report.recommendation, availableModels: whitelist, source: 'route' })
@@ -827,6 +893,8 @@ function explainReport(report) {
       costScore: item.costScore,
       speedScore: item.speedScore,
       calibrationDelta: item.calibrationDelta,
+      ...(item.repairQuality ? { repairQuality: item.repairQuality } : {}),
+      ...(item.repairUtility ? { repairUtility: item.repairUtility } : {}),
       ...(report.vnext ? { physics: report.vnext.candidates.find(p => p.id === item.id) } : {}),
       penalties: item.penalties,
       reasons: item.reasons,
@@ -853,6 +921,24 @@ function formatReport(r) {
     `推荐思考建议：${p.effort.value.toUpperCase()}（${p.effort.evidence.join('；')}）`,
   ]
   if (p.ambiguity.reasons.length) lines.push(`需补充：${p.ambiguity.missingFields.join('、')}。${p.ambiguity.reasons.join('；')}`)
+  if (r.policy.repair) {
+    const { ratio, minimum, eligible } = r.policy.repair
+    lines.push(`修复任务优先考虑质量分达到最佳候选 ${ratio * 100}% 的模型，本次门槛为 ${minimum} 分，共 ${eligible} 个候选达到要求。`)
+  }
+  if (r.policy.repairUtility?.applied) {
+    const u = r.policy.repairUtility
+    lines.push(`修复效用模型（${u.evidenceTier}，${u.featureSchema}，λ=${u.lambdaUsd}）首选 ${u.winner}（相对基准 ${u.reference} 净效用 ${u.winnerUtility}）。`)
+  }
+  const budget = r.vnext?.budgetGuard
+  if (budget?.status === 'active') {
+    const percent = probability => (probability * 100).toFixed(1) + '%'
+    const scope = r.vnext.mode === 'shadow' ? '影子预测' : budget.advisoryOnly ? '仅提示' : '已参与排序'
+    lines.push(`会话预算（${scope}）：${budget.model} ｜ 校准 ${budget.calibrationTier} ｜ 风险 ${budget.riskLevel}` +
+      ` ｜ 中位 $${budget.predictedP50Usd} / 均值 $${budget.predictedMeanUsd} / P90 $${budget.predictedP90Usd}` +
+      ` ｜ 上限 $${budget.budgetLimitUsd}，超支概率 ${percent(budget.overrunProbability)} ｜ 形态乘子 ×${budget.promptCostMultiplier}`)
+    const alt = budget.lowerCostAlternative
+    if (alt) lines.push(`  超支风险更低的备选：${alt.model}（均值 $${alt.predictedMeanUsd}，超支概率 ${percent(alt.overrunProbability)}）`)
+  }
   if (r.lock?.locked) lines.push(`会话锁：${r.lock.status}（session=${r.lock.sessionId} → ${r.lock.clientModelId} / ${r.lock.effort}${r.lock.brokenReason ? `；破锁原因：${r.lock.brokenReason}` : ''}）`)
   if (r.policy.hold) lines.push(holdText(r))
   if (r.escalationAdvice) lines.push('建议新开会话，当前会话保持锁定。' + (r.escalationAdvice.recommendedNextModel ?? '暂无可行备选'))
@@ -884,7 +970,7 @@ function formatReport(r) {
   return lines.join('\n')
 }
 
-function formatClientsReport(rows) {
+function formatClientsReport(rows, totalSupported = rows.length) {
   const lines = ['AI 客户端检测结果（只读，不读取任何密钥/env）：']
   for (const r of rows) {
     const installTag = r.installed ? '已检测' : '未安装'
@@ -893,7 +979,7 @@ function formatClientsReport(rows) {
     const scopeNote = r.supportedInScope ? (r.configPath ?? '-') : `不支持 ${r.scope} 级`
     lines.push(`  - ${r.id.padEnd(15)} ${r.name.padEnd(20)} [${installTag}] [${mcpTag}] 推荐库=${r.inferredProfile} 已有MCP=${r.existingServersCount}${modelsNote}  ${scopeNote}`)
   }
-  lines.push(`汇总：支持 ${rows.length} 款，本机检测到 ${rows.filter(r => r.installed).length} 款，已接入 ${rows.filter(r => r.registered).length} 款。`)
+  lines.push(`汇总：支持 ${totalSupported} 款，本机检测到 ${rows.filter(r => r.installed).length} 款，已接入 ${rows.filter(r => r.registered).length} 款。`)
   return lines.join('\n')
 }
 
@@ -937,8 +1023,8 @@ function parseArgs(argv) {
       continue
     }
     const key = arg.slice(2)
-    if (['json', 'shadow', 'record', 'calibrate', 'dry-run', 'installed-only', 'lock', 'force-reroute', 'restore-backup'].includes(key)) args[key] = true
-    else if (['mode', 'profile', 'preset', 'config', 'context', 'log', 'days', 'since', 'rotate', 'clients', 'scope', 'project-dir', 'allowed-models', 'session', 'lock-file', 'model', 'effort', 'upstream', 'protocol', 'port'].includes(key)) {
+    if (['json', 'shadow', 'record', 'calibrate', 'dry-run', 'installed-only', 'lock', 'force-reroute', 'restore-backup', 'refresh', 'no-neural', 'discover-models', 'warmup-neural'].includes(key)) args[key] = true
+    else if (['mode', 'profile', 'preset', 'config', 'context', 'log', 'days', 'since', 'rotate', 'clients', 'client', 'scope', 'project-dir', 'allowed-models', 'session', 'lock-file', 'model', 'effort', 'upstream', 'protocol', 'port', 'routing-mode', 'route-when', 'auto-aliases', 'aa-url', 'aa-cache', 'aa-channel', 'neural-mode', 'neural-url', 'neural-weight'].includes(key)) {
       if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new TypeError(`Missing value for --${key}`)
       args[key] = argv[++i]
     } else throw new TypeError('Unknown option')
@@ -1075,6 +1161,105 @@ async function main() {
       })
       return process.exit(0)
     }
+    if (cmd === 'auto-proxy') {
+      const port = args.port !== undefined ? Number(args.port) : 8787
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new TypeError('--port must be an integer between 0 and 65535')
+      const neuralWeight = args['neural-weight'] !== undefined ? Number(args['neural-weight']) : 0.65
+      const neuralMode = args['no-neural'] ? 'off' : (args['neural-mode'] ?? 'auto')
+      const autoAliases = args['auto-aliases']
+        ? args['auto-aliases'].split(',').map(s => s.trim()).filter(Boolean)
+        : undefined
+      const proxy = createAutoProxy({
+        upstream: args.upstream,
+        host: '127.0.0.1',
+        port,
+        protocol: args.protocol ?? 'auto',
+        routingMode: args['routing-mode'] ?? 'session-model-lock',
+        routeWhen: args['route-when'] ?? 'always',
+        autoAliases,
+        client: args.client ?? null,
+        profile: args.profile ?? null,
+        availableModels: parseAllowedModels(args['allowed-models']),
+        discoverModels: Boolean(args['discover-models']),
+        aaChannel: args['aa-channel'] ?? 'auto',
+        aaOptions: {
+          customUrl: args['aa-url'] ?? process.env.AA_CUSTOM_URL ?? null,
+          cachePath: args['aa-cache'] ?? undefined,
+          preferChannel: args['aa-channel'] ?? 'auto',
+        },
+        neuralMode,
+        neuralUrl: args['neural-url'] ?? process.env.AMR_NEURAL_URL ?? null,
+        neuralWeight,
+      })
+      const info = await proxy.listen()
+      const warmup = args['warmup-neural'] ? await proxy.warmupNeural() : null
+      process.stdout.write(
+        args.json
+          ? JSON.stringify({ ...info, ...(warmup ? { neural: warmup } : {}) }, null, 2) + '\n'
+          : [
+              `✓ 类 Grok Auto 自动路由代理已启动：${info.url}`,
+              `  策略：${info.routingMode}（首轮定模锁死，同会话后续追问仅调该模型思考强度）｜ 触发：${info.routeWhen} ｜ 协议：${info.protocol}`,
+              `  平台范围：client=${info.client ?? 'auto'} ｜ profile=${info.profile}${args['allowed-models'] ? ` ｜ 白名单=${args['allowed-models']}` : ''}${args['discover-models'] ? ' ｜ 自动探测上游 /v1/models' : ''}`,
+              `  状态查询：GET ${info.url}/__amr/status（不记录任何密钥或提示词）`,
+              `  Codex 接入示例：codex -c model_providers.amr_auto.name="AMR Auto" -c model_providers.amr_auto.base_url="${info.url}/v1" -c model_providers.amr_auto.wire_api="responses" -c model_provider="amr_auto" -m auto`,
+            ].join('\n') + '\n'
+      )
+      await new Promise((resolveStop) => {
+        const shutdown = () => proxy.close().then(resolveStop)
+        process.once('SIGINT', shutdown)
+        process.once('SIGTERM', shutdown)
+      })
+      return process.exit(0)
+    }
+    if (cmd === 'sync-aa') {
+      const aaClient = new AADualChannelClient({
+        customUrl: args['aa-url'] ?? process.env.AA_CUSTOM_URL ?? null,
+        cachePath: args['aa-cache'] ?? undefined,
+        preferChannel: args['aa-channel'] ?? 'auto',
+      })
+      const res = await aaClient.sync({ channel: args['aa-channel'] ?? null })
+      const payload = {
+        ok: res.ok,
+        source: res.source,
+        error: res.error,
+        attempts: res.attempts,
+        cache: aaClient.cacheStatus(),
+      }
+      return writeExit(
+        args.json
+          ? JSON.stringify(payload, null, 2)
+          : `${res.ok ? '✓' : '!'} [sync-aa] source=${res.source} models=${payload.cache.modelCount}${res.error ? ` (${res.error})` : ''}`,
+        res.ok ? 0 : 1
+      )
+    }
+    if (cmd === 'serve') {
+      const port = args.port !== undefined ? Number(args.port) : 8788
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new TypeError('--port must be an integer between 0 and 65535')
+      const neuralWeight = args['neural-weight'] !== undefined ? Number(args['neural-weight']) : 0.65
+      const recServer = createRecommendServer({
+        host: '127.0.0.1',
+        port,
+        aaOptions: {
+          customUrl: args['aa-url'] ?? process.env.AA_CUSTOM_URL ?? null,
+          cachePath: args['aa-cache'] ?? undefined,
+          preferChannel: args['aa-channel'] ?? 'auto',
+        },
+        neuralUrl: args['no-neural'] ? null : (args['neural-url'] ?? process.env.AMR_NEURAL_URL ?? null),
+        neuralWeight: Number.isFinite(neuralWeight) ? neuralWeight : 0.65,
+      })
+      const info = await recServer.listen()
+      process.stdout.write(
+        args.json
+          ? JSON.stringify(info, null, 2) + '\n'
+          : `✓ 五维实时模型整合与推荐 API 已启动：${info.url}\n  特征协议：${info.schema}（${info.coreDimensions.join(' / ')}）\n  端点：GET /health ｜ GET /v1/models/live ｜ POST /v1/sync ｜ POST /v1/recommend\n`
+      )
+      await new Promise((resolveStop) => {
+        const shutdown = () => recServer.close().then(resolveStop)
+        process.once('SIGINT', shutdown)
+        process.once('SIGTERM', shutdown)
+      })
+      return process.exit(0)
+    }
     if (cmd === 'clients' || cmd === 'connect' || cmd === 'disconnect') {
       const scope = args.scope ?? 'global'
       if (scope !== 'global' && scope !== 'project') throw new TypeError('--scope must be global or project')
@@ -1091,7 +1276,7 @@ async function main() {
       if (cmd === 'clients') {
         const rows = inspectClients(clientOpts).map(publicClientResult)
         const filtered = args['installed-only'] ? rows.filter(r => r.installed) : rows
-        return writeExit(args.json ? JSON.stringify(filtered, null, 2) : formatClientsReport(filtered))
+        return writeExit(args.json ? JSON.stringify(filtered, null, 2) : formatClientsReport(filtered, rows.length))
       }
       if (cmd === 'connect') {
         const results = syncClients(routerDir, clientOpts).map(publicClientResult)
@@ -1153,6 +1338,8 @@ async function main() {
         '4. 支持客户端模型白名单与会话锁，约束失效时只建议新开会话。--mode off|shadow|active 控制扩展。',
         '5. --calibrate 启用本地反馈日志的经验贝叶斯校准；--shadow 记录影子建议；--record 生成可用于反馈的 routeId。',
         `6. 内置模型库：${availableProfiles().join(' / ')}。`,
+        '7. active 模式下，balanced 预设对有故障证据的 high 档代码修复任务优先比较质量达标的模型。shadow 仅展示预测。',
+        '8. 代码修复任务基于 B7 形态与实测反馈预测会话预算超支风险，默认仅提示（advisoryOnly），不改变默认排序。',
       ].join('\n'))
     }
 
@@ -1171,7 +1358,7 @@ async function main() {
       const explanation = await routeOnline(prompt, { ...options, sessionId: args.session }, lockStore, { explain: true })
       return writeExit(JSON.stringify(explanation, null, 2))
     }
-    if (cmd !== 'decide') throw new TypeError('Use decide, explain, models, policy, stats, rotate-log, clients, connect, disconnect, lock-client, unlock-client, lock-proxy, hook or feedback')
+    if (cmd !== 'decide') throw new TypeError('Use decide, explain, models, policy, stats, rotate-log, clients, connect, disconnect, lock-client, unlock-client, lock-proxy, auto-proxy, sync-aa, serve, hook or feedback')
     let prompt = args._.join(' ')
     if (!prompt && !process.stdin.isTTY) prompt = (await readStdin()).trim()
     const decision = await routeOnline(prompt, {

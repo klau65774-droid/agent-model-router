@@ -68,7 +68,7 @@ test('CLI supports prompt arguments, UTF-8 stdin, models, explain, stats and pol
   const { status, stdout } = await runNode(['router.mjs', 'policy'], log)
   assert.equal(status, 0)
   assert.match(stdout, /HOLD/)
-  assert.match(stdout, /rules-v3\.2\.0/)
+  assert.match(stdout, /rules-v3\.4\.0/)
   assert.equal(existsSync(log), false)
 }))
 
@@ -133,7 +133,7 @@ test('Hook preserves protocol and fail-open behavior, including log and option e
   assert.deepEqual(jsonOutput(await runNode(['router.mjs', 'hook', '--config'], log, prompt)), {})
 }))
 
-test('MCP retains initialization, 8 tools including detect_clients, pin_model and unlock_session', () => tempFiles(async ({ log }) => {
+test('MCP retains initialization and lists 11 tools including the session-gated live recommender', () => tempFiles(async ({ log }) => {
   const [init, tools, old, models, bad, optIn, explained, detected] = await mcp([
     { id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
     { method: 'notifications/initialized' },
@@ -148,7 +148,8 @@ test('MCP retains initialization, 8 tools including detect_clients, pin_model an
   assert.equal(init.result.protocolVersion, '2024-11-05')
   assert.deepEqual(
     tools.result.tools.map(item => item.name),
-    ['route_prompt', 'list_models', 'record_feedback', 'get_routing_stats', 'explain_route', 'detect_clients', 'pin_model', 'unlock_session'],
+    ['route_prompt', 'list_models', 'record_feedback', 'get_routing_stats', 'explain_route', 'detect_clients', 'pin_model', 'unlock_session',
+      'live_recommender_session', 'recommend_models_live', 'sync_aa_models'],
   )
   assert.equal(toolResult(old).profile.taskType.value, 'code')
   assert.equal(toolResult(old).routeId, null)

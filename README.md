@@ -4,7 +4,7 @@
 
 **Pick once before turn one. Keep the model and effort pinned.**
 
-[![Version](https://img.shields.io/badge/version-2.3.0-24292f?style=flat-square)](package.json)
+[![Version](https://img.shields.io/badge/version-2.4.0-24292f?style=flat-square)](package.json)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D18-339933?style=flat-square)](package.json)
 [![MIT](https://img.shields.io/badge/license-MIT-24292f?style=flat-square)](LICENSE)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-24292f?style=flat-square)](package.json)
@@ -17,7 +17,7 @@
 
 [Numbers](#numbers) · [Examples](#before--after) · [Install](#install--setup) · [CLI](#cli-commands-and-flags) · [MCP](#mcp-tools) · [Uninstall](#uninstall)
 
-**agent-model-router v2.3.0** · [`rules-v3.2.0`](router.mjs) · [15 clients](lib/clients.mjs) · [8 MCP tools](mcp-server.mjs)
+**agent-model-router v2.4.0** · [`rules-v3.4.0`](router.mjs) · [15 clients](lib/clients.mjs) · [11 MCP tools](mcp-server.mjs) · [Auto-Proxy](lib/auto-proxy.mjs)
 
 > **98/98 primary labels correct** · **0/98 constraint violations** · Simulated session latency **−4.312%** · Simulated cost **+4.017%**
 >
@@ -39,11 +39,11 @@ Route before the first request. Pin the result. Reuse the session ID.
 | Split | Policy | Correct | Violations | Feasible but missed | Too high | Too low |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | tuning | `4d9cffe` | 35/63 | 7/63 | 0/63 | 15/53 | 8/53 |
-| tuning | `rules-v3.2.0` | 63/63 | 0/63 | 0/63 | 3/57 | 0/57 |
+| tuning | `rules-v3.3.0` | 63/63 | 0/63 | 0/63 | 3/57 | 0/57 |
 | holdout | `4d9cffe` | 10/35 | 4/35 | 0/35 | 14/30 | 5/30 |
-| holdout | `rules-v3.2.0` | 35/35 | 0/35 | 0/35 | 0/31 | 0/31 |
+| holdout | `rules-v3.3.0` | 35/35 | 0/35 | 0/35 | 0/31 | 0/31 |
 | All | `4d9cffe` | 45/98 | 11/98 | 0/98 | 29/83 | 13/83 |
-| All | `rules-v3.2.0` | **98/98** | **0/98** | **0/98** | **3/88** | **0/88** |
+| All | `rules-v3.3.0` | **98/98** | **0/98** | **0/98** | **3/88** | **0/88** |
 
 A correct class can still get the wrong model. Only compliant, nonempty recommendations count toward the last two columns. Either tier or effort can fall outside its labeled band. Of 32 cases labeled `critical`, 22 got compliant picks and 10 had no feasible model. All 3 overshoots were in tuning, on `release-notes-3` and `no-work-schedule-1` / `no-work-schedule-2`.
 
@@ -449,7 +449,7 @@ node router.mjs policy
 node router.mjs decide "Extract the customer IDs." --profile claude --mode off --json
 ```
 
-Look for `rules-v3.2.0` and `profile.taskType.value` equal to `extract`. Check `registered` with `clients` and verify `tools/list` in the host. Registration makes the tools available. Have the host call `route_prompt` before turn one and apply the pin. That’s it.
+Look for `rules-v3.3.0` and `profile.taskType.value` equal to `extract`. Check `registered` with `clients` and verify `tools/list` in the host. Registration makes the tools available. Have the host call `route_prompt` before turn one and apply the pin. That’s it.
 
 ## Complete reference
 
@@ -507,11 +507,18 @@ Send each frame on its own line to the same server process.
 
 ### Evaluation, replay and evolution scripts
 
+[Paired repair evaluation](docs/paired-evaluation.md) compares the first attempt from automatic routing with a fixed flagship on the same tasks. A separate historical replay uses 500 public SWE-bench Verified verdicts. Historical model IDs use fallback profiles, so those rates do not measure the current catalog.
+
+With `--mode active --preset balanced`, a new code repair with high reasoning effort and concrete failure evidence can require 75% or 90% of the best feasible candidate's quality score. These thresholds are heuristics. The default shadow mode previews the change in `vnext.projectedWinner`. [Results and trade-offs](docs/repair-routing.md) include the additional historical cost.
+
 | Entry | Options | Contract |
 | --- | --- | --- |
 | [eval/evaluate.mjs](eval/evaluate.mjs) | `node eval/evaluate.mjs` | JSON totals, Brier, ECE, model matches and regressions |
 | [eval/replay.mjs](eval/replay.mjs) · `npm run replay` | `--split` (`tuning` / `holdout`) `--check` `--compare-vnext` `--feedback path` `--out path` | Markdown to stdout or file. `--check` needs holdout. An explicit missing log fails. |
 | [eval/capture-baseline.mjs](eval/capture-baseline.mjs) · `npm run baseline` | `--router path` `--mode` (`off` / `shadow`) `--out path` | Verify historical source SHA-256 from Git or a local copy. Emit JSON. Refuses destinations ending in `baseline.json`. |
+| [eval/paired.mjs](eval/paired.mjs) · `npm run paired --` | `plan --manifest FILE` or `grade --manifest FILE --attempts FILE [--check]` | Freeze model choices or grade first attempts. A trusted host can call [runPairs](eval/paired-run.mjs) to collect records. |
+| [eval/verified-replay.mjs](eval/verified-replay.mjs) | `DATA_DIR [--out NEW_FILE]` | Join decisions to pinned historical results offline. |
+| [eval/repair-diagnostics.mjs](eval/repair-diagnostics.mjs) | `DATA_DIR` | Compare price, speed, session penalties and prompt framing on the two evaluation pools without outcome labels. |
 | [eval/evolve.mjs](eval/evolve.mjs) | `--dry-run` `--seed N` `--feedback path` `--out-dir dir` | Prints patch and report. Export creates `candidate-tuning-patch.json` and `evolution-report.md` without replacing existing products. |
 | [eval/experiment.mjs](eval/experiment.mjs) | `experiment`, `compare`, `safetyLoss`, `metrics` | Library used by replay and evolution. No standalone CLI. |
 | [eval/fixtures.mjs](eval/fixtures.mjs) | `loadCases`, `caseInput`, `prediction` | Validate IDs, splits and bands. Expand material and capture type, model, tier, effort and HOLD. |
@@ -573,8 +580,18 @@ node eval/evolve.mjs --dry-run
 | [integration.test.mjs](test/integration.test.mjs) | 17 | CLI, Hook and MCP round trips, rotation, attribution and errors |
 | [audit-regressions.test.mjs](test/audit-regressions.test.mjs) | 18 | Exact budgets, protocol parity, corrected feedback, interrupted rotation and installers |
 | [chaos-and-evolution.test.mjs](test/chaos-and-evolution.test.mjs) | 21 | Prediction hashes, malformed state, privacy, Git deadlines, physics, circuits, concurrent pins and deterministic tuning |
+| [paired.test.mjs](test/paired.test.mjs) · [paired-run](test/paired-run.test.mjs) · [paired-grade](test/paired-grade.test.mjs) · [verified-replay](test/verified-replay.test.mjs) | 14 | Plans, host isolation contract, paired first attempts, historical verdicts |
+| [repair-routing](test/repair-routing.test.mjs) · [repair-diagnostics](test/repair-diagnostics.test.mjs) | 8 | Repair intent, relative quality, calibration, constraints, locks, diagnostics |
+| [repair-utility](test/repair-utility.test.mjs) · [repair-invariants](test/repair-invariants.test.mjs) · [session-cost](test/session-cost.test.mjs) · [usability-fixes](test/usability-fixes.test.mjs) | 20 | Frozen B7 repair-utility, session cost forecast, Chinese & budget routing fixes |
+| [aa-live-recommender](test/aa-live-recommender.test.mjs) · [mcp-live-recommender](test/mcp-live-recommender.test.mjs) · [auto-proxy](test/auto-proxy.test.mjs) | 28 | Dual-channel AA 5-dim scoring, session-gated MCP, platform pool & one-model-per-session `auto-proxy` |
 
-The 89 tests include a 320-file Git fixture. The timing test requires p99 below 60 ms for each of two 50-request routing runs, including a prewarmed run. This threshold measures local routing. Model inference happens elsewhere.
+All 159 tests pass (`node --test`), including a 320-file Git fixture. The timing test requires p99 below 60 ms for each of two 50-request routing runs, including a prewarmed run.
+
+### v2.4.0 Highlights: Grok-Auto Proxy, 5-Dimension Live AA & Local INT8 ONNX
+
+- **Platform-Scoped `auto-proxy` ([lib/auto-proxy.mjs](lib/auto-proxy.mjs) · [lib/platform-pool.mjs](lib/platform-pool.mjs))**: Local loopback proxy (`node router.mjs auto-proxy --upstream <url> --client codex --allowed-models ...`) supporting OpenAI Responses, OpenAI Chat, and Anthropic Messages APIs. Turn 1 selects and **pins one model** inside the host platform's available model pool; follow-up turns in the same session keep that model locked (protecting prompt prefix cache) and **dynamically adapt only reasoning effort** (`low` / `medium` / `high` / `xhigh` / `max`).
+- **5-Dimension Live Artificial Analysis + Local INT8 ONNX ([lib/aa-client.mjs](lib/aa-client.mjs) · [lib/joint-recommender.mjs](lib/joint-recommender.mjs) · [neural/](neural/))**: Evaluates candidates across `specs`, `intelligence`, `performance`, `economics`, and `safetyReliability` with safety-critical floors, dual-channel AA sync (`sync-aa` / `serve`), and an optional local CPU INT8 ONNX Cross-Attention scorer (`neural/train_colab_a100.py` + `neural/infer_server.py`; weights are not committed to Git and verify against SHA-256 digests in [router-5dim-neural.v1.json](neural/artifacts/router-5dim-neural.v1.json)).
+- **Session-Gated Live MCP Tools ([lib/mcp-live-session.mjs](lib/mcp-live-session.mjs))**: `live_recommender_session`, `recommend_models_live`, and `sync_aa_models` stay **OFF by default** and fail closed until explicitly enabled per session with `confirmUserRequest: true`, with automatic host-platform model scoping and optional `lockModelPerSession: true`.
 
 ### Privacy and local state
 

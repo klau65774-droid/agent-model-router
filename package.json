@@ -1,7 +1,7 @@
 {
   "name": "agent-model-router",
-  "version": "2.3.0",
-  "description": "提示词路由引擎与零上下文模型硬锁：支持 Codex 配置硬锁、本地强锁代理（0 上下文开销）、15 款 AI 客户端原生 MCP 接入与客户端模型白名单。",
+  "version": "2.4.0",
+  "description": "提示词路由引擎、类 Grok Auto 本地透明路由代理与五维实时/ONNX 神经推荐：支持首轮定模+同会话追问仅调思考强度、15 款 AI 客户端原生 MCP 接入与平台可用模型池自动收敛。",
   "type": "module",
   "engines": { "node": ">=18" },
   "bin": {
@@ -16,10 +16,15 @@
     "connect": "node router.mjs connect",
     "lock-codex": "node router.mjs lock-client codex",
     "lock-proxy": "node router.mjs lock-proxy",
+    "auto-proxy": "node router.mjs auto-proxy",
+    "serve": "node router.mjs serve",
     "mcp": "node mcp-server.mjs",
     "policy": "node router.mjs policy",
     "test": "node --test",
     "replay": "node eval/replay.mjs",
+    "paired": "node eval/paired.mjs",
+    "verified-replay": "node eval/verified-replay.mjs",
+    "repair-diagnostics": "node eval/repair-diagnostics.mjs",
     "baseline": "node eval/capture-baseline.mjs"
   },
   "license": "MIT"

@@ -1,0 +1,1016 @@
+{
+  "schema": "aa-5dim-v1",
+  "featureDim": 26,
+  "prefDim": 8,
+  "modelVersion": "router-5dim-cross-attn-v1",
+  "coreDimensions": [
+    "specs",
+    "intelligence",
+    "performance",
+    "economics",
+    "safetyReliability"
+  ],
+  "featureSlices": {
+    "specs": [
+      0,
+      5
+    ],
+    "intelligence": [
+      5,
+      11
+    ],
+    "performance": [
+      11,
+      16
+    ],
+    "economics": [
+      16,
+      21
+    ],
+    "safetyReliability": [
+      21,
+      26
+    ]
+  },
+  "featureNames": [
+    "logContextK",
+    "hasVision",
+    "hasVideo",
+    "isOpenWeights",
+    "isCnRegion",
+    "intelligenceNorm",
+    "codingNorm",
+    "agenticNorm",
+    "reasoningNorm",
+    "writingNorm",
+    "chineseNorm",
+    "logSpeedTps",
+    "logTtftSec",
+    "logTimePerTask",
+    "effortScalar",
+    "isReasoningModel",
+    "logPriceIn",
+    "logPriceOut",
+    "logPriceCached",
+    "logEffTaskCost",
+    "valueRatioPrior",
+    "reliabilityNorm",
+    "consistencyNorm",
+    "safetyHeadroomNorm",
+    "freshnessNorm",
+    "tierScalar"
+  ],
+  "prefNames": [
+    "wSpecs",
+    "wIntelligence",
+    "wPerformance",
+    "wEconomics",
+    "wSafety",
+    "safetyFloor",
+    "needVision",
+    "preferCn"
+  ],
+  "taskLabels": [
+    "code",
+    "math",
+    "reasoning",
+    "chinese",
+    "writing",
+    "extract",
+    "knowledge",
+    "multimodal"
+  ],
+  "effortLabels": [
+    "low",
+    "medium",
+    "high",
+    "max"
+  ],
+  "encoder": "intfloat/multilingual-e5-small",
+  "embeddingDim": 384,
+  "queryPrefix": "query: ",
+  "maxLength": 256,
+  "opset": 17,
+  "hyperparameters": {
+    "epochs": 12,
+    "batch_size": 256,
+    "lr": 0.0005,
+    "seed": 42,
+    "max_routerbench_samples": 0,
+    "routerbench_train_profiles": 3,
+    "allow_unpinned_pickle": false,
+    "bilingual_samples": 16000,
+    "use_qwen4_teacher": false,
+    "teacher_model": "Qwen/Qwen4-35B-A3B",
+    "qwen4_teacher_samples": 256,
+    "skip_encoder_export": false,
+    "fast_smoke": false
+  },
+  "training": {
+    "device": "cuda",
+    "teacher": {
+      "status": "disabled",
+      "labels": 0
+    },
+    "optimizer": "AdamW",
+    "temperature": 0.12,
+    "lossWeights": {
+      "listnet": 1,
+      "pairwise": 0.4,
+      "bce": 0.6,
+      "ce": 0.15,
+      "gates": 0.25,
+      "teacher": 0.15,
+      "bilingualTaskEffortMultiplier": 3.0
+    },
+    "validationLoss": [
+      0.8678166173496251,
+      0.8151921061767782,
+      0.8075525346623001,
+      0.789739898737335,
+      0.7875392265543092,
+      0.7753857993392611,
+      0.7883529802781928,
+      0.7860045192141689,
+      0.7928275522855734,
+      0.7992904285002037,
+      0.7944579297422228,
+      0.7897552947995593
+    ],
+    "selectedEpoch": 6,
+    "optimizerSteps": 4104,
+    "warmupSteps": 411,
+    "finalLR": 2.5e-05,
+    "weightDecay": 0.01,
+    "dropout": 0.1,
+    "schedule": "linear warmup + cosine"
+  },
+  "datasets": {
+    "routerbench": {
+      "source": "routerbench_0shot.pkl",
+      "sha256": "ba4f77f19517610a707c374e99322d7750c30fc4ae7ff5527888595a1e65d36d",
+      "expectedSha256": "ba4f77f19517610a707c374e99322d7750c30fc4ae7ff5527888595a1e65d36d",
+      "uniquePrompts": 36481,
+      "folds": {
+        "train": 25657,
+        "val": 5374,
+        "blind": 5450
+      },
+      "trainProfilesPerPrompt": 3,
+      "split": "NFKC casefold whitespace; first 64 SHA256 bits mod 100: <70 train, <85 val, else blind",
+      "holdouts": {
+        "closed": "gpt-4-1106-preview",
+        "mid": "mistralai/mixtral-8x7b-chat",
+        "code_open": "meta/code-llama-instruct-34b-chat"
+      },
+      "trainModels": [
+        "WizardLM/WizardLM-13B-V1.2",
+        "claude-instant-v1",
+        "claude-v1",
+        "claude-v2",
+        "gpt-3.5-turbo-1106",
+        "meta/llama-2-70b-chat",
+        "mistralai/mistral-7b-chat",
+        "zero-one-ai/Yi-34B-Chat"
+      ],
+      "trainFeatureRows": 25401,
+      "calibrationRows": 256,
+      "calibration": "First min(256, max(1, floor(train/20))) train keys sorted by SHA256(seed/cap/normalized prompt); excluded from fitting seen models and training",
+      "calibrationDigest": "2ec5ff9fa1ca7dfc75000b5719348887f1c32e1650cd78e66070c50e20038fee",
+      "featureSources": "Scores: per-model overall and domain means, overall fallback, train only for seen and calibration only for held. Text-only static deployment assumptions by name (including context, licensing, pricing and speed, not measured or live quotes); safety from AA heuristics. Observed bills used only for utility and evaluation.",
+      "modelPriors": {
+        "WizardLM/WizardLM-13B-V1.2": {
+          "observations": 25401,
+          "quality": [
+            0.4323825833628598,
+            0.381980115990058,
+            0.4073247863247863,
+            0.43526574868622364,
+            0.5992857142857143,
+            0.0
+          ],
+          "priceIn": 0.3,
+          "priceOut": 0.3,
+          "speedTps": 80,
+          "ttftSeconds": 0.45,
+          "contextK": 4,
+          "openWeights": true,
+          "isCnRegion": false,
+          "features": [
+            0.199706,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.432383,
+            0.38198,
+            0.407325,
+            0.435266,
+            0.599286,
+            0.0,
+            0.636162,
+            0.370181,
+            0.356984,
+            0.45,
+            0.0,
+            0.241162,
+            0.222123,
+            0.178348,
+            0.230373,
+            0.372504,
+            0.4898,
+            0.4871,
+            0.4774,
+            0.62,
+            0.3
+          ]
+        },
+        "claude-instant-v1": {
+          "observations": 25401,
+          "quality": [
+            0.599159481910161,
+            0.6089270919635459,
+            0.6134145299145299,
+            0.6092729328809952,
+            0.7507142857142857,
+            0.0
+          ],
+          "priceIn": 0.8,
+          "priceOut": 2.4,
+          "speedTps": 85,
+          "ttftSeconds": 0.4,
+          "contextK": 100,
+          "openWeights": false,
+          "isCnRegion": false,
+          "features": [
+            0.572663,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.599159,
+            0.608927,
+            0.613415,
+            0.609273,
+            0.750714,
+            0.0,
+            0.644833,
+            0.349485,
+            0.349719,
+            0.45,
+            0.0,
+            0.351263,
+            0.444517,
+            0.274322,
+            0.385356,
+            0.407394,
+            0.6625,
+            0.663,
+            0.65,
+            0.62,
+            0.65
+          ]
+        },
+        "claude-v1": {
+          "observations": 25401,
+          "quality": [
+            0.6318609503562852,
+            0.6271955260977631,
+            0.6235470085470085,
+            0.6220880729062729,
+            0.7994642857142857,
+            0.0
+          ],
+          "priceIn": 8,
+          "priceOut": 24,
+          "speedTps": 48,
+          "ttftSeconds": 0.8,
+          "contextK": 100,
+          "openWeights": false,
+          "isCnRegion": false,
+          "features": [
+            0.572663,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.631861,
+            0.627196,
+            0.623547,
+            0.622088,
+            0.799464,
+            0.0,
+            0.563399,
+            0.477121,
+            0.417785,
+            0.45,
+            0.0,
+            0.630227,
+            0.705557,
+            0.527724,
+            0.644936,
+            0.317539,
+            0.7435,
+            0.7306,
+            0.7167,
+            0.62,
+            1.0
+          ]
+        },
+        "claude-v2": {
+          "observations": 25401,
+          "quality": [
+            0.6373784496673359,
+            0.6657415078707539,
+            0.6524743589743589,
+            0.6438834563959289,
+            0.7766071428571429,
+            0.09523809523809523
+          ],
+          "priceIn": 8,
+          "priceOut": 24,
+          "speedTps": 48,
+          "ttftSeconds": 0.8,
+          "contextK": 100,
+          "openWeights": false,
+          "isCnRegion": false,
+          "features": [
+            0.572663,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.637378,
+            0.665742,
+            0.652474,
+            0.643883,
+            0.776607,
+            0.095238,
+            0.563399,
+            0.477121,
+            0.417785,
+            0.45,
+            0.0,
+            0.630227,
+            0.705557,
+            0.527724,
+            0.644936,
+            0.320311,
+            0.7466,
+            0.7419,
+            0.7231,
+            0.62,
+            1.0
+          ]
+        },
+        "gpt-3.5-turbo-1106": {
+          "observations": 25401,
+          "quality": [
+            0.6219991338923664,
+            0.6280240265120133,
+            0.624982905982906,
+            0.6086243597419012,
+            0.8060714285714287,
+            0.0
+          ],
+          "priceIn": 1,
+          "priceOut": 2,
+          "speedTps": 90,
+          "ttftSeconds": 0.4,
+          "contextK": 16,
+          "openWeights": false,
+          "isCnRegion": false,
+          "features": [
+            0.351557,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.621999,
+            0.628024,
+            0.624983,
+            0.608624,
+            0.806071,
+            0.0,
+            0.653014,
+            0.349485,
+            0.343256,
+            0.45,
+            0.0,
+            0.377483,
+            0.424146,
+            0.297727,
+            0.386524,
+            0.422253,
+            0.6751,
+            0.6646,
+            0.6608,
+            0.62,
+            0.65
+          ]
+        },
+        "meta/llama-2-70b-chat": {
+          "observations": 25401,
+          "quality": [
+            0.3281780244872249,
+            0.3860811930405965,
+            0.45034188034188033,
+            0.4619836360007982,
+            0.19535714285714284,
+            0.0
+          ],
+          "priceIn": 0.9,
+          "priceOut": 0.9,
+          "speedTps": 42,
+          "ttftSeconds": 0.7,
+          "contextK": 4,
+          "openWeights": true,
+          "isCnRegion": false,
+          "features": [
+            0.199706,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.328178,
+            0.386081,
+            0.450342,
+            0.461984,
+            0.195357,
+            0.0,
+            0.544489,
+            0.451545,
+            0.432993,
+            0.45,
+            0.0,
+            0.365064,
+            0.336243,
+            0.286623,
+            0.34535,
+            0.23598,
+            0.4325,
+            0.4919,
+            0.4324,
+            0.62,
+            0.3
+          ]
+        },
+        "mistralai/mistral-7b-chat": {
+          "observations": 25401,
+          "quality": [
+            0.3069013030983032,
+            0.2996685998342999,
+            0.30486324786324787,
+            0.33185658218585773,
+            0.42660714285714285,
+            0.0
+          ],
+          "priceIn": 0.2,
+          "priceOut": 0.2,
+          "speedTps": 100,
+          "ttftSeconds": 0.35,
+          "contextK": 8,
+          "openWeights": true,
+          "isCnRegion": false,
+          "features": [
+            0.272641,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.306901,
+            0.299669,
+            0.304863,
+            0.331857,
+            0.426607,
+            0.0,
+            0.668107,
+            0.326606,
+            0.330961,
+            0.45,
+            0.0,
+            0.199411,
+            0.183668,
+            0.143447,
+            0.191401,
+            0.283433,
+            0.4208,
+            0.425,
+            0.3995,
+            0.62,
+            0.3
+          ]
+        },
+        "zero-one-ai/Yi-34B-Chat": {
+          "observations": 25401,
+          "quality": [
+            0.646986339120507,
+            0.7096727423363711,
+            0.7095854700854702,
+            0.6436938734783476,
+            0.8039285714285714,
+            0.047619047619047616
+          ],
+          "priceIn": 0.8,
+          "priceOut": 0.8,
+          "speedTps": 52,
+          "ttftSeconds": 0.65,
+          "contextK": 4,
+          "openWeights": true,
+          "isCnRegion": true,
+          "features": [
+            0.199706,
+            0.0,
+            0.0,
+            1.0,
+            1.0,
+            0.646986,
+            0.709673,
+            0.709585,
+            0.643694,
+            0.803929,
+            0.047619,
+            0.574759,
+            0.437531,
+            0.407807,
+            0.45,
+            0.0,
+            0.351263,
+            0.323531,
+            0.274322,
+            0.332576,
+            0.47393,
+            0.6888,
+            0.6842,
+            0.6788,
+            0.62,
+            0.65
+          ]
+        },
+        "gpt-4-1106-preview": {
+          "observations": 256,
+          "quality": [
+            0.794921875,
+            0.8125,
+            0.844758064516129,
+            0.7996987951807228,
+            1.0,
+            0.794921875
+          ],
+          "priceIn": 10,
+          "priceOut": 30,
+          "speedTps": 40,
+          "ttftSeconds": 0.9,
+          "contextK": 128,
+          "openWeights": false,
+          "isCnRegion": false,
+          "features": [
+            0.603026,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.794922,
+            0.8125,
+            0.844758,
+            0.799699,
+            1.0,
+            0.794922,
+            0.537595,
+            0.5,
+            0.439449,
+            0.45,
+            0.0,
+            0.657762,
+            0.731012,
+            0.553,
+            0.670358,
+            0.389531,
+            0.8332,
+            0.8328,
+            0.8254,
+            0.62,
+            1.0
+          ]
+        },
+        "mistralai/mixtral-8x7b-chat": {
+          "observations": 256,
+          "quality": [
+            0.5166015625,
+            0.3125,
+            0.45564516129032256,
+            0.48493975903614456,
+            0.6,
+            0.5166015625
+          ],
+          "priceIn": 0.6,
+          "priceOut": 0.6,
+          "speedTps": 70,
+          "ttftSeconds": 0.5,
+          "contextK": 32,
+          "openWeights": true,
+          "isCnRegion": false,
+          "features": [
+            0.433861,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.516602,
+            0.3125,
+            0.455645,
+            0.48494,
+            0.6,
+            0.516602,
+            0.617086,
+            0.389076,
+            0.372588,
+            0.45,
+            0.0,
+            0.317975,
+            0.292872,
+            0.244855,
+            0.301749,
+            0.396319,
+            0.6171,
+            0.594,
+            0.5889,
+            0.62,
+            0.65
+          ]
+        },
+        "meta/code-llama-instruct-34b-chat": {
+          "observations": 256,
+          "quality": [
+            0.17265625,
+            0.0625,
+            0.18951612903225806,
+            0.25150602409638556,
+            0.0,
+            0.17265625
+          ],
+          "priceIn": 0.8,
+          "priceOut": 0.8,
+          "speedTps": 52,
+          "ttftSeconds": 0.65,
+          "contextK": 16,
+          "openWeights": true,
+          "isCnRegion": false,
+          "features": [
+            0.351557,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.172656,
+            0.0625,
+            0.189516,
+            0.251506,
+            0.0,
+            0.172656,
+            0.574759,
+            0.437531,
+            0.407807,
+            0.45,
+            0.0,
+            0.351263,
+            0.323531,
+            0.274322,
+            0.332576,
+            0.126474,
+            0.347,
+            0.3738,
+            0.3215,
+            0.62,
+            0.3
+          ]
+        }
+      },
+      "rows": {
+        "train": 76203,
+        "val": 5374,
+        "unseen_prompts": 5450,
+        "unseen_models_zero_shot": 5450
+      }
+    },
+    "bilingual": {
+      "train": {
+        "rows": 11200,
+        "en": 5600,
+        "zh": 5600,
+        "templateBank": 0,
+        "families": [
+          "Amber",
+          "Cedar",
+          "Delta",
+          "Quartz",
+          "Slate",
+          "Willow"
+        ]
+      },
+      "val": {
+        "rows": 2400,
+        "en": 1200,
+        "zh": 1200,
+        "templateBank": 1,
+        "families": [
+          "Bronze",
+          "Echo",
+          "Granite",
+          "Maple",
+          "Oak",
+          "Opal"
+        ]
+      },
+      "bilingual_5dim_blind": {
+        "rows": 2400,
+        "en": 1200,
+        "zh": 1200,
+        "templateBank": 2,
+        "families": [
+          "Basalt",
+          "Birch",
+          "Copper",
+          "Foxtrot",
+          "Garnet",
+          "Larch"
+        ]
+      }
+    },
+    "train": 87403,
+    "val": 7774
+  },
+  "protocol": {
+    "blind": "Frozen encoder (BF16 autocast on CUDA, FP32 output). Known-only vs combined known + held on blind RB prompts. Any unseen co-winner counts as oracle unseen.",
+    "profiles": "Benchmark/prompt task proxy or bilingual intent; JS hard filters, floor and raw candidate scoring before family diversity. No JS analyze() invocation.",
+    "utility": "Weighted specs, realized solve, performance, inverse relative log bill, safety; safety-critical effort alignment for bilingual effort choices; -0.15 for relaxed floor violation; clip to [0,1].",
+    "cost": "RouterBench total_cost or simulated 4K-token cost. Bilingual solves are synthetic.",
+    "static": "Highest train mean utility. staticWinnerOnly reports exact eligible coverage. Full-pool metrics use next train rank if unavailable, then smallest 26-d L2 distance to the train winner for disjoint catalogs (staticFallbackRows).",
+    "solve": "All eligible pairs, AUROC threshold .5 (null if single class), Brier vs observed score. Baseline probability proxies: random .5, static overall, deterministic task prior.",
+    "bootstrap": "1000 paired prompt resamples, percentile CI, centered two-sided test with +1 correction"
+  },
+  "blindEvaluation": {
+    "unseen_prompts": {
+      "rows": 5450,
+      "candidates": 23373,
+      "staticTrainWinner": "WizardLM/WizardLM-13B-V1.2",
+      "staticWinnerOnly": {
+        "rows": 1028,
+        "metrics": {
+          "mean_top1_utility": 0.7413264370535448,
+          "oracle_regret": 0.051405526950376056,
+          "ndcg_at_3": 0.9570039850239406,
+          "top1_accuracy": 0.6050583657587548,
+          "win_rate": 0.43239299610894943,
+          "mean_cost": 7.346585603112842e-05,
+          "safety_floor_violation_rate": 0.0
+        }
+      },
+      "staticFallbackRows": 4422,
+      "metrics": {
+        "Random": {
+          "mean_top1_utility": 0.522665967233612,
+          "oracle_regret": 0.19452464667352215,
+          "ndcg_at_3": 0.7982633138166189,
+          "top1_accuracy": 0.27889908256880735,
+          "win_rate": 0.6233669724770641,
+          "mean_cost": 0.0013534392844036772,
+          "safety_floor_violation_rate": 0.4163302752293578,
+          "solve_auroc": 0.5,
+          "brier": 0.20755422923886535
+        },
+        "StaticBestSingle": {
+          "mean_top1_utility": 0.6574400458930929,
+          "oracle_regret": 0.05975056801404249,
+          "ndcg_at_3": 0.9578187243559018,
+          "top1_accuracy": 0.4730275229357798,
+          "win_rate": 0.5793944954128439,
+          "mean_cost": 0.0006858816330275224,
+          "safety_floor_violation_rate": 0.4163302752293578,
+          "solve_auroc": 0.5358018088306684,
+          "brier": 0.19140027510432966
+        },
+        "Deterministic5Dim": {
+          "mean_top1_utility": 0.6616397706985996,
+          "oracle_regret": 0.05555084320853768,
+          "ndcg_at_3": 0.9579622442520646,
+          "top1_accuracy": 0.6341284403669725,
+          "win_rate": 0.5911743119266055,
+          "mean_cost": 0.0007573143302752297,
+          "safety_floor_violation_rate": 0.4163302752293578,
+          "solve_auroc": 0.5422595230319216,
+          "brier": 0.19143560060254983
+        },
+        "Neural": {
+          "mean_top1_utility": 0.6714287210960935,
+          "oracle_regret": 0.04576189281104152,
+          "ndcg_at_3": 0.9638300476707007,
+          "top1_accuracy": 0.6401834862385322,
+          "win_rate": 0.6105412844036696,
+          "mean_cost": 0.0006948952293577978,
+          "safety_floor_violation_rate": 0.4163302752293578,
+          "solve_auroc": 0.6915148188091855,
+          "brier": 0.1691153881115155
+        }
+      },
+      "neural_minus_deterministic": {
+        "resamples": 1000,
+        "delta": 0.009788950397496119,
+        "ci95": [
+          0.006739130116778337,
+          0.012990324925440553
+        ],
+        "p_two_sided": 0.000999000999000999
+      }
+    },
+    "unseen_models_zero_shot": {
+      "rows": 5450,
+      "candidates": 24779,
+      "staticTrainWinner": "WizardLM/WizardLM-13B-V1.2",
+      "staticWinnerOnly": {
+        "rows": 1028,
+        "metrics": {
+          "mean_top1_utility": 0.7456954805859389,
+          "oracle_regret": 0.06134515670139499,
+          "ndcg_at_3": 0.9284279969382082,
+          "top1_accuracy": 0.556420233463035,
+          "win_rate": 0.43239299610894943,
+          "mean_cost": 7.346585603112842e-05,
+          "safety_floor_violation_rate": 0.0
+        }
+      },
+      "staticFallbackRows": 4422,
+      "metrics": {
+        "Random": {
+          "mean_top1_utility": 0.6470018471227861,
+          "oracle_regret": 0.15323502341052922,
+          "ndcg_at_3": 0.826125360925165,
+          "top1_accuracy": 0.49559633027522937,
+          "win_rate": 0.6966055045871559,
+          "mean_cost": 0.0021468397981651366,
+          "safety_floor_violation_rate": 0.0,
+          "solve_auroc": 0.5,
+          "brier": 0.20707978530207027
+        },
+        "StaticBestSingle": {
+          "mean_top1_utility": 0.7613137093544898,
+          "oracle_regret": 0.03892316117882596,
+          "ndcg_at_3": 0.9588522328320394,
+          "top1_accuracy": 0.6895412844036697,
+          "win_rate": 0.6430733944954129,
+          "mean_cost": 0.0014605681651376197,
+          "safety_floor_violation_rate": 0.0,
+          "solve_auroc": 0.6179747483712974,
+          "brier": 0.17760682565804753
+        },
+        "Deterministic5Dim": {
+          "mean_top1_utility": 0.7656561753277458,
+          "oracle_regret": 0.034580695205570604,
+          "ndcg_at_3": 0.9709927289143233,
+          "top1_accuracy": 0.726788990825688,
+          "win_rate": 0.6539908256880734,
+          "mean_cost": 0.00146586141284404,
+          "safety_floor_violation_rate": 0.0,
+          "solve_auroc": 0.6181668098104028,
+          "brier": 0.17797105174986122
+        },
+        "Neural": {
+          "mean_top1_utility": 0.768053373810062,
+          "oracle_regret": 0.03218349672325425,
+          "ndcg_at_3": 0.9731652878843692,
+          "top1_accuracy": 0.7622018348623854,
+          "win_rate": 0.6600917431192661,
+          "mean_cost": 0.0014647528623853235,
+          "safety_floor_violation_rate": 0.0,
+          "solve_auroc": 0.7135061089470425,
+          "brier": 0.15935149281096495
+        }
+      },
+      "neural_minus_deterministic": {
+        "resamples": 1000,
+        "delta": 0.00239719848231636,
+        "ci95": [
+          0.00040280338844160703,
+          0.004451917626324774
+        ],
+        "p_two_sided": 0.023976023976023976
+      },
+      "unseenPoolDiagnostics": {
+        "mixedRowsAfterFiltering": 3181,
+        "oracleUnseenRows": 2539,
+        "oracleUnseenFraction": 0.4658715596330275,
+        "neuralUnseenFraction": 0.41743119266055045,
+        "meanTop1UtilityWhenOracleUnseen": {
+          "Random": 0.7460825831522769,
+          "StaticBestSingle": 0.7567895288028288,
+          "Deterministic5Dim": 0.7582227875282371,
+          "Neural": 0.7579592576508405
+        }
+      }
+    },
+    "bilingual_5dim_blind": {
+      "rows": 2400,
+      "candidates": 31251,
+      "staticTrainWinner": "Cedar@medium",
+      "staticWinnerOnly": {
+        "rows": 0,
+        "metrics": null
+      },
+      "staticFallbackRows": 2400,
+      "metrics": {
+        "Random": {
+          "mean_top1_utility": 0.7032935929769366,
+          "oracle_regret": 0.15169443401023347,
+          "ndcg_at_3": 0.8173784946074917,
+          "top1_accuracy": 0.09916666666666667,
+          "win_rate": 0.8108333333333333,
+          "mean_cost": 0.03307305800000017,
+          "safety_floor_violation_rate": 0.0,
+          "solve_auroc": 0.5,
+          "brier": 0.25
+        },
+        "StaticBestSingle": {
+          "mean_top1_utility": 0.7008254137500483,
+          "oracle_regret": 0.15416261323712277,
+          "ndcg_at_3": 0.8113766162147672,
+          "top1_accuracy": 0.010416666666666666,
+          "win_rate": 0.94375,
+          "mean_cost": 0.03281160000000112,
+          "safety_floor_violation_rate": 0.0,
+          "solve_auroc": 0.8694726973557451,
+          "brier": 0.13163144538522895
+        },
+        "Deterministic5Dim": {
+          "mean_top1_utility": 0.7788563391443827,
+          "oracle_regret": 0.07613168784278738,
+          "ndcg_at_3": 0.908283692987444,
+          "top1_accuracy": 0.35833333333333334,
+          "win_rate": 0.7229166666666667,
+          "mean_cost": 0.026994354333333716,
+          "safety_floor_violation_rate": 0.0,
+          "solve_auroc": 0.8725567115806084,
+          "brier": 0.1287457267657864
+        },
+        "Neural": {
+          "mean_top1_utility": 0.7743177376035755,
+          "oracle_regret": 0.0806702893835929,
+          "ndcg_at_3": 0.9025329830670961,
+          "top1_accuracy": 0.40166666666666667,
+          "win_rate": 0.685,
+          "mean_cost": 0.0203771763333336,
+          "safety_floor_violation_rate": 0.0,
+          "solve_auroc": 0.8377220783362682,
+          "brier": 0.1279509143572224
+        }
+      },
+      "neural_minus_deterministic": {
+        "resamples": 1000,
+        "delta": -0.004538601540805614,
+        "ci95": [
+          -0.009108067829603425,
+          0.0002615180401234221
+        ],
+        "p_two_sided": 0.061938061938061936
+      },
+      "taskClassificationDiagnostics": {
+        "overallTaskAcc": 0.7495833333333334,
+        "enTaskAcc": 0.7233333333333334,
+        "zhTaskAcc": 0.7758333333333334,
+        "zhCodePredictedAsCodeRate": 0.9533333333333334,
+        "zhCodePredictedAsChineseRate": 0.02666666666666667,
+        "safetyCriticalTop1FlagshipOrSafeRate": 1.0
+      }
+    }
+  },
+  "routerParity": {
+    "1": {
+      "max_abs_diff": 7.748603820800781e-07,
+      "padding_max_abs_diff": 1.1920928955078125e-07
+    },
+    "7": {
+      "max_abs_diff": 2.1457672119140625e-06,
+      "padding_max_abs_diff": 0.0
+    },
+    "35": {
+      "max_abs_diff": 1.6689300537109375e-06,
+      "padding_max_abs_diff": 1.7881393432617188e-07
+    }
+  },
+  "encoderParity": {
+    "min_cosine": 0.9956355094909668,
+    "cosines": [
+      0.9960017204284668,
+      0.9973743557929993,
+      0.9956355094909668,
+      0.9970433712005615,
+      0.9977503418922424,
+      0.9960001707077026
+    ],
+    "encoderSizeBytes": 118299736
+  },
+  "sha256": {
+    "router_5dim_cross_attn.onnx": "b53dcd3405f12bda6b591349b4691b95140f02cf69c3946bcc3d484990508719",
+    "encoder_e5_small_int8.onnx": "8867200d7bd5b10c153a4858ff29d309bea4bbbebac5a4641001e298d0496d01",
+    "tokenizer.json": "fb02bfe42ffe0fe115de5c74f76c6480d730e60cc1f6ae567ff4d82cb305a113"
+  }
+}

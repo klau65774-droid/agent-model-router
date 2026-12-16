@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 1,
+  "bundleId": "session-cost-v1-b7-lognormal",
+  "status": "frozen-for-dir4-blind-verification",
+  "featureSchema": "repair-shape-7-v1",
+  "featureNames": [
+    "log_chars",
+    "log_lines",
+    "code_line_ratio",
+    "log_file_paths",
+    "log_call_symbols",
+    "repeat_line_ratio",
+    "struct_punct_density"
+  ],
+  "featureCodeHash": "18892e1e9682c0f7835ed653769fdffd7648eec678e444b57303665a3a83116f",
+  "modelMetaVersion": "repair-meta-v1",
+  "trainingProtocol": {
+    "devDataset": "SWE-bench_Verified",
+    "devSamplesTotal": 500,
+    "devSamplesEligible": 500,
+    "devRepos": 12,
+    "devRawSha256": {
+      "issues.jsonl": "e3a61c9af77badb5c0085362ae6c0414970d55fbeee93e8a5b94840ec8d83293",
+      "haiku.json": "4104e3cf041d57048ac22bf1ffc0805b154a064dfcbb1c0666647e4613008533",
+      "sonnet.json": "c7f61049937deafa6327e0d5f17c0baf482751388530530bb9f5d53ce0fbf7cc",
+      "opus.json": "398024bbdfe2e5905068258573d7ef4dfea6299859d0ea7eddbdb1868a226cea"
+    },
+    "repoWeightCap": 50,
+    "standardizeClip": 3,
+    "costRidge": 0.25,
+    "fixedTau": 0.3333333333333333,
+    "costFloorUsd": 0.01
+  },
+  "normalization": {
+    "clip": 3,
+    "mean": [
+      7.187579847344964,
+      3.343737465258303,
+      0.39261835574057036,
+      0.6784927609648809,
+      2.3092583270395046,
+      0.12980350259545848,
+      0.044378960670042295
+    ],
+    "std": [
+      0.8528180850690323,
+      0.9338010069856083,
+      0.2674722585221216,
+      0.6926972326329314,
+      0.8154595825437205,
+      0.1466662549310185,
+      0.030690254393153493
+    ]
+  },
+  "shapeModel": {
+    "fixedTau": 0.3333333333333333,
+    "referenceUnitPriceUsd": 2.6,
+    "costGamma": [
+      -1.054770407628714,
+      0.07556608070986251,
+      0.06192015970694397,
+      -0.017889669388047143,
+      -0.04766256001289858,
+      -0.015601866574337776,
+      -0.013399017059027008,
+      0.052896882517674736
+    ],
+    "duanSmear": 1.1785460398036856,
+    "shapeStd": 0.10529275266287628,
+    "costFloorUsd": 0.01
+  },
+  "uncertainty": {
+    "pairedLogStd": 0.5653926901049218,
+    "sharedLogStd": 0.5858558128565835,
+    "uncalibratedLogStd": 0.8750583028906407,
+    "uncalibratedCrossFamilySigma": 0.65,
+    "p90ZScore": 1.2815515655446004,
+    "minLogStd": 0.25,
+    "maxLogStd": 1.5
+  },
+  "empiricalBayes": {
+    "minSamples": 5,
+    "priorStrength": 2
+  },
+  "pairedProfiles": [
+    {
+      "profileId": "claude-4.5-mini-swe-agent-v2-high",
+      "provider": "anthropic",
+      "apiProtocol": "anthropic-messages-adaptive",
+      "executor": "mini-swe-agent@2.0.0",
+      "effort": "high",
+      "billingEnv": "usd-per-issue",
+      "interceptResiduals": {
+        "claude-haiku-4-5": -0.24365280674813072,
+        "claude-sonnet-4-5": 0.17643250965782353,
+        "claude-opus-4-5": 0.0672202970903643
+      }
+    }
+  ],
+  "devOofVerification": {
+    "pooledOldPhysicsLogRmse": 1.7193,
+    "pooledConstOnlyLogRmse": 0.5793,
+    "pooledSharedLogRmse": 0.5859,
+    "pooledPairedLogRmse": 0.5654,
+    "pooledP90Coverage": 0.9053,
+    "pooledCov80": 0.8127,
+    "perModel": {
+      "claude-haiku-4-5": {
+        "n": 500,
+        "p75Usd": 0.4077,
+        "oldPhysicsLogRmse": 2.0625,
+        "constOnlyLogRmse": 0.6027,
+        "b7PairedLogRmse": 0.594,
+        "oldPhysicsMdape": 0.8631,
+        "b7PairedMdape": 0.3703,
+        "oldPhysicsLogR": 0.1284,
+        "b7ShapeLogR": 0.1837,
+        "b7ShapeSpearman": 0.1883,
+        "oldPhysicsAurocP75": 0.624,
+        "b7ShapeAurocP75": 0.6255,
+        "constBrierP75": 0.1898,
+        "b7PairedBrierP75": 0.1853,
+        "p90Coverage": 0.898
+      },
+      "claude-sonnet-4-5": {
+        "n": 500,
+        "p75Usd": 0.8065,
+        "oldPhysicsLogRmse": 1.6957,
+        "constOnlyLogRmse": 0.4948,
+        "b7PairedLogRmse": 0.4837,
+        "oldPhysicsMdape": 0.803,
+        "b7PairedMdape": 0.3742,
+        "oldPhysicsLogR": 0.124,
+        "b7ShapeLogR": 0.1953,
+        "b7ShapeSpearman": 0.2181,
+        "oldPhysicsAurocP75": 0.6063,
+        "b7ShapeAurocP75": 0.6001,
+        "constBrierP75": 0.1896,
+        "b7PairedBrierP75": 0.1867,
+        "p90Coverage": 0.934
+      },
+      "claude-opus-4-5": {
+        "n": 500,
+        "p75Usd": 0.9175,
+        "oldPhysicsLogRmse": 1.3188,
+        "constOnlyLogRmse": 0.6313,
+        "b7PairedLogRmse": 0.6101,
+        "oldPhysicsMdape": 0.6681,
+        "b7PairedMdape": 0.4754,
+        "oldPhysicsLogR": 0.1468,
+        "b7ShapeLogR": 0.2687,
+        "b7ShapeSpearman": 0.2866,
+        "oldPhysicsAurocP75": 0.5864,
+        "b7ShapeAurocP75": 0.6626,
+        "constBrierP75": 0.19,
+        "b7PairedBrierP75": 0.1809,
+        "p90Coverage": 0.884
+      }
+    }
+  },
+  "contentSha256": "9447c90ab816b5b8bb89f3cbcdbcdcefd88ba5e3b87066661a136d56447d04a3"
+}

@@ -171,7 +171,7 @@ test('missing budget inputs fail explicitly and invalid context fails validation
 })
 
 test('multi-provider catalog and provider-specific API parameter mapping work across all families', () => {
-  assert.equal(POLICY_VERSION, 'rules-v3.2.0')
+  assert.equal(POLICY_VERSION, 'rules-v3.4.0')
   assert.ok(CATALOG_META.updatedAt)
   assert.equal(isCatalogStale(new Date('2026-12-01T00:00:00Z')), false)
   assert.equal(isCatalogStale(new Date('2028-01-01T00:00:00Z')), true)
